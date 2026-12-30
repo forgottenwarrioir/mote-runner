@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Mote Runner</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='%23ffc233'/%3E%3Ccircle cx='12' cy='12' r='4' fill='%23fff3c4'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden; background: #a9d7ff;
+      overscroll-behavior: none; touch-action: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
+    }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      -webkit-user-select: none; user-select: none;
+      -webkit-touch-callout: none;
+    }
+    #game { display: block; width: 100vw; height: 100vh; height: 100dvh; outline: none; touch-action: none; }
+
+    #hud {
+      position: fixed; inset: 0 0 auto 0; padding: 16px 18px; padding-top: max(16px, env(safe-area-inset-top));
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      pointer-events: none; user-select: none; z-index: 10;
+    }
+    .hud-left, .hud-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .hp { padding: 8px 12px; }
+    #hearts { display: inline-flex; gap: 2px; font-size: 15px; line-height: 1; color: #ff8a8a; }
+    #hearts .lost { color: rgba(255, 255, 255, 0.28); }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 14px; border-radius: 999px;
+      background: rgba(18, 34, 48, 0.42); color: #fff;
+      font-size: 15px; letter-spacing: 0.02em;
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+    }
+    .pill b { font-weight: 700; font-variant-numeric: tabular-nums; }
+    /* Fullscreen button: only on touch devices, and only where the browser allows it. */
+    .pill.fs {
+      display: none; pointer-events: auto; border: 0; font: inherit; font-size: 13px; font-weight: 700;
+      padding: 8px 12px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    }
+    .touch-ui .pill.fs { display: inline-flex; }
+    .pill.fs:active { transform: scale(0.95); }
+    .pill .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #fff6c8, #ffb62e 60%, #c97a00);
+      box-shadow: 0 0 8px #ffd166;
+    }
+
+    #hint {
+      position: fixed; left: 50%; bottom: 86px; transform: translateX(-50%);
+      padding: 8px 16px; border-radius: 999px;
+      background: rgba(18, 34, 48, 0.42); color: #fff; font-size: 14px;
+      white-space: nowrap; pointer-events: none; user-select: none; z-index: 10;
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      transition: opacity 0.8s ease;
+    }
+    #hint.fade { opacity: 0; }
+
+    #banner {
+      position: fixed; left: 50%; top: 22%; transform: translate(-50%, -8px) scale(0.96);
+      padding: 10px 26px; border-radius: 999px; background: rgba(18, 34, 48, 0.62); color: #fff;
+      font-size: 22px; font-weight: 800; letter-spacing: 0.03em; white-space: nowrap;
+      opacity: 0; pointer-events: none; user-select: none; z-index: 12;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    }
+    #banner.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+
+    /* Touch controls: shown only on touch devices. */
+    #touch { display: none; position: fixed; inset: 0; z-index: 5; touch-action: none; }
+    .touch-ui #touch { display: block; }
+    body.over #touch { visibility: hidden; }
+    #pad {
+      position: absolute; left: max(20px, env(safe-area-inset-left)); bottom: max(24px, env(safe-area-inset-bottom));
+      width: 132px; height: 132px; border-radius: 50%;
+      background: rgba(18, 34, 48, 0.26); border: 2px solid rgba(255, 255, 255, 0.55);
+      backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+      pointer-events: auto; touch-action: none; cursor: grab;
+    }
+    #pad.active { cursor: grabbing; background: rgba(18, 34, 48, 0.36); }
+    #knob {
+      position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px;
+      border-radius: 50%; background: radial-gradient(circle at 36% 34%, #ffffff, #dbe7f2 70%, #b9cbdc);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28); pointer-events: none;
+    }
+    #actions {
+      position: absolute; right: max(18px, env(safe-area-inset-right));
+      bottom: max(24px, env(safe-area-inset-bottom));
+      display: grid; grid-template-columns: auto auto; gap: 12px;
+      justify-items: center; align-items: end; touch-action: none;
+    }
+    #actions button {
+      border: 2px solid rgba(255, 255, 255, 0.78); border-radius: 50%;
+      font: inherit; font-weight: 800; letter-spacing: 0.02em; color: #22303f;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+      pointer-events: auto; touch-action: none; cursor: pointer;
+    }
+    #jump, #slash { width: 88px; height: 88px; font-size: 16px; }
+    #spin { width: 64px; height: 64px; font-size: 13px; grid-column: 1; grid-row: 1; }
+    #slash { grid-column: 1; grid-row: 2; background: rgba(255, 255, 255, 0.88); }
+    #jump { grid-column: 2; grid-row: 2; background: rgba(255, 190, 70, 0.9); }
+    #spin { background: rgba(126, 196, 255, 0.9); }
+    #jump.active, #slash.active, #spin.active { transform: scale(0.93); filter: brightness(1.08); }
+    .touch-ui #hint { bottom: calc(max(24px, env(safe-area-inset-bottom)) + 252px); }
+    .touch-ui .lu-hint { display: none; }
+    /* Bigger tap area for Pause without making the top bar taller. */
+    .touch-ui #pauseBtn { position: relative; }
+    .touch-ui #pauseBtn::after { content: ''; position: absolute; inset: -7px -6px; }
+    @media (max-width: 360px) {
+      #pad { width: 116px; height: 116px; }
+      #jump, #slash { width: 76px; height: 76px; font-size: 15px; }
+      #spin { width: 56px; height: 56px; font-size: 12px; }
+    }
+    /* Short, wide phone screens (landscape): the hint would cover the weapon pill and the buttons, so hide it. */
+    @media (max-height: 500px) {
+      .touch-ui #hint { display: none; }
+    }
+
+    /* Level, experience bar and owned skills */
+    .pill.lv { gap: 6px; }
+    .xpbar { display: inline-block; width: 64px; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
+    .xpbar i { display: block; height: 100%; width: 0%; border-radius: 4px; background: linear-gradient(90deg, #8fe36a, #e6ff7a); }
+    #skillChips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    #skillChips .chip {
+      display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px 2px 6px; border-radius: 999px;
+      background: rgba(18, 34, 48, 0.42); color: #fff; font-size: 13px; font-weight: 700; line-height: 1.35;
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    }
+
+    /* Level-up skill choice: three cards over a paused, blurred field. */
+    #levelup {
+      position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px;
+      background: rgba(12, 24, 38, 0.56); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+      overflow-y: auto;
+    }
+    #levelup.hidden { display: none; }
+    .lu-box { text-align: center; color: #fff; width: min(780px, 100%); }
+    .lu-title { font-size: 30px; font-weight: 800; letter-spacing: 0.03em; color: #ffe27a; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
+    .lu-sub { font-size: 15px; opacity: 0.92; margin: 4px 0 16px; }
+    #skillCards { display: flex; gap: 14px; justify-content: center; align-items: stretch; }
+    .skill-card {
+      position: relative; flex: 1 1 0; max-width: 236px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+      padding: 20px 14px 14px; border-radius: 18px; border: 2px solid rgba(255, 255, 255, 0.35);
+      background: rgba(20, 38, 54, 0.88); color: #fff; font: inherit; cursor: pointer; text-align: center;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.32); transition: transform 0.12s ease;
+      animation: pop 0.3s cubic-bezier(0.2, 1.4, 0.4, 1) both; -webkit-tap-highlight-color: transparent;
+    }
+    .skill-card:hover, .skill-card:focus-visible { transform: translateY(-4px); outline: none; }
+    .skill-card:active { transform: scale(0.97); }
+    .skill-card.tier1 { border-color: #7fd48a; }
+    .skill-card.tier2 { border-color: #6fb8ff; }
+    .skill-card.tier3 { border-color: #ffcf5a; box-shadow: 0 0 26px rgba(255, 190, 60, 0.4), 0 14px 34px rgba(0, 0, 0, 0.32); }
+    .skill-card .key { position: absolute; left: 11px; top: 8px; font-size: 12px; font-weight: 800; opacity: 0.7; }
+    .skill-card .icon { font-size: 40px; line-height: 1.1; }
+    .skill-card .name { font-size: 18px; font-weight: 800; }
+    .skill-card .stars { font-size: 12px; letter-spacing: 2px; color: #ffd76a; }
+    .skill-card .tag { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); }
+    .skill-card.owned .tag { background: #ffd76a; color: #22303f; }
+    .skill-card .desc { font-size: 13.5px; line-height: 1.35; opacity: 0.95; }
+    .skill-card .now { font-size: 12px; line-height: 1.3; color: #bfe3ff; margin-top: auto; }
+    .lu-hint { margin-top: 14px; font-size: 13px; opacity: 0.85; }
+    @media (max-width: 640px) {
+      .lu-title { font-size: 24px; }
+      .lu-sub { margin: 2px 0 10px; }
+      #skillCards { flex-direction: column; gap: 10px; }
+      .skill-card {
+        max-width: none; display: grid; align-items: center; text-align: left;
+        grid-template-columns: 42px 1fr auto;
+        grid-template-areas: "icon name tag" "icon stars tag" "desc desc desc" "now now now";
+        column-gap: 10px; row-gap: 2px; padding: 10px 12px;
+      }
+      .skill-card .key { display: none; }
+      .skill-card .icon { grid-area: icon; font-size: 32px; }
+      .skill-card .name { grid-area: name; font-size: 16px; }
+      .skill-card .stars { grid-area: stars; }
+      .skill-card .tag { grid-area: tag; justify-self: end; font-size: 11px; }
+      .skill-card .desc { grid-area: desc; font-size: 12.5px; }
+      .skill-card .now { grid-area: now; font-size: 11.5px; }
+      .lu-hint { display: none; }
+    }
+    @media (max-height: 500px) {
+      #levelup { place-items: start center; padding: 8px; }
+      .lu-title { font-size: 20px; }
+      .lu-sub { display: none; }
+      .skill-card { padding: 8px 10px; }
+      .skill-card .desc { display: none; }
+      .lu-hint { display: none; }
+    }
+
+    /* "Are you sure?" step before a picked skill is added. */
+    #skillCards.hidden, #luConfirm.hidden, .lu-hint.hidden { display: none; }
+    .confirm-card {
+      width: min(360px, 100%); margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 8px;
+      padding: 22px 20px 18px; border-radius: 18px; border: 2px solid rgba(255, 255, 255, 0.35);
+      background: rgba(20, 38, 54, 0.9); color: #fff; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.32);
+      animation: pop 0.25s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+    }
+    .confirm-card.tier1 { border-color: #7fd48a; }
+    .confirm-card.tier2 { border-color: #6fb8ff; }
+    .confirm-card.tier3 { border-color: #ffcf5a; box-shadow: 0 0 26px rgba(255, 190, 60, 0.4), 0 14px 34px rgba(0, 0, 0, 0.32); }
+    .confirm-icon { font-size: 44px; line-height: 1.1; }
+    .confirm-name { font-size: 22px; font-weight: 800; }
+    .confirm-q { font-size: 16px; font-weight: 700; color: #ffe27a; }
+    .confirm-now { font-size: 13px; line-height: 1.35; color: #bfe3ff; }
+    .confirm-btns { display: flex; gap: 10px; margin-top: 8px; width: 100%; }
+    .confirm-btns button {
+      flex: 1 1 0; padding: 11px 14px; border: 0; border-radius: 999px; font: inherit; font-size: 15px; font-weight: 800;
+      cursor: pointer; -webkit-tap-highlight-color: transparent;
+    }
+    .confirm-btns button:active { transform: scale(0.96); }
+    #confirmNo { background: rgba(255, 255, 255, 0.16); color: #fff; }
+    #confirmYes { background: #ffd76a; color: #22303f; }
+    @media (max-height: 500px) {
+      .confirm-card { padding: 10px 14px; gap: 4px; }
+      .confirm-icon { font-size: 30px; }
+      .confirm-name { font-size: 18px; }
+      .confirm-now { display: none; }
+    }
+
+    /* Action bar for active skills (keys 1-4). */
+    #hotbar {
+      position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; z-index: 11; pointer-events: none;
+      /* Wrap into rows so every unlocked slot stays on screen, even when all are unlocked. */
+      width: max-content; max-width: calc(100vw - 24px);
+    }
+    #hotbar .slot {
+      position: relative; flex: 0 0 auto; width: 58px; height: 58px; padding: 0; border-radius: 14px; overflow: hidden;
+      border: 2px solid rgba(255, 255, 255, 0.42); background: rgba(18, 34, 48, 0.5); color: #fff;
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+      transition: border-color 0.12s ease, opacity 0.12s ease;
+    }
+    #hotbar .slot.empty { display: none; } /* locked skills are hidden until unlocked */
+    #hotbar .slot.cooling { border-color: rgba(255, 255, 255, 0.2); }
+    .slot-icon { position: absolute; inset: 0; display: grid; place-items: center; font-size: 28px; line-height: 1; filter: grayscale(0.7); }
+    #hotbar .slot.owned .slot-icon { filter: none; }
+    .slot-cd { position: absolute; left: 0; right: 0; bottom: 0; height: 0%; background: rgba(8, 16, 26, 0.74); z-index: 1; pointer-events: none; }
+    .slot-cdtext { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 800; z-index: 2; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); pointer-events: none; }
+    .slot-lvl { position: absolute; right: 4px; bottom: 2px; font-size: 10px; font-weight: 800; opacity: 0.92; z-index: 2; }
+    .touch-ui #hotbar {
+      left: auto; right: max(18px, env(safe-area-inset-right)); transform: none; justify-content: flex-end;
+      bottom: calc(max(24px, env(safe-area-inset-bottom)) + 178px); max-width: calc(100vw - 36px);
+    }
+    @media (max-width: 480px) {
+      #hotbar { gap: 6px; max-width: calc(100vw - 12px); }
+      #hotbar .slot { width: 50px; height: 50px; border-radius: 12px; }
+      .slot-icon { font-size: 24px; }
+      .slot-cdtext { font-size: 13px; }
+    }
+
+    /* Boss health bar: wide, framed in the boss colour, not like the small enemy bars. */
+    #bossBar {
+      --boss-color: #ff3a2a;
+      position: fixed; left: 50%; top: 74px; transform: translateX(-50%);
+      width: min(560px, 72vw); z-index: 11; pointer-events: none; user-select: none; text-align: center;
+      transition: opacity 0.4s ease, filter 0.4s ease;
+    }
+    #bossBar.hidden { display: none; }
+    #bossBar.defeated { opacity: 0.4; filter: saturate(0.3); transition: opacity 1.6s ease, filter 1.6s ease; }
+    #bossName {
+      font-size: 24px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; color: #fff;
+      text-shadow: 0 0 12px var(--boss-color), 0 2px 4px rgba(0, 0, 0, 0.7);
+    }
+    #bossTrack {
+      position: relative; height: 18px; margin-top: 4px; border-radius: 9px; overflow: hidden;
+      background: linear-gradient(180deg, #1a1020, #0d0712);
+      border: 2px solid var(--boss-color);
+      box-shadow: 0 0 16px var(--boss-color), 0 4px 14px rgba(0, 0, 0, 0.45);
+    }
+    #bossTrack::after {
+      content: ''; position: absolute; inset: 0;
+      background: repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.08) 0 12px, transparent 12px 24px);
+    }
+    #bossFill {
+      position: absolute; left: 0; top: 0; bottom: 0; width: 100%;
+      background: linear-gradient(90deg, var(--boss-color), #fff3c4 55%, var(--boss-color));
+      transition: width 0.15s linear;
+    }
+    #bossBar.enraged #bossFill { animation: bossRage 0.45s linear infinite alternate; }
+    #bossBar.shielding #bossTrack { border-color: #9ad0ff; box-shadow: 0 0 18px #6fb8ff, 0 4px 14px rgba(0, 0, 0, 0.45); }
+    #bossSub {
+      margin-top: 4px; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.88); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+    }
+    @keyframes bossRage { from { filter: brightness(1); } to { filter: brightness(1.4); } }
+    @media (max-width: 640px) {
+      #bossBar { top: 64px; width: 88vw; }
+      #bossName { font-size: 18px; }
+      #bossTrack { height: 14px; }
+    }
+
+    /* Boss entrance: a huge name card and a coloured flash over the field. */
+    #bossIntro {
+      --boss-color: #ff3a2a;
+      position: fixed; inset: 0; z-index: 15; display: grid; place-items: center;
+      pointer-events: none; opacity: 0; text-align: center; padding: 0 16px;
+    }
+    #bossIntro.show { animation: bossIntro 3.2s ease both; }
+    #bossIntroName {
+      font-size: clamp(34px, 8vw, 84px); font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; color: #fff;
+      text-shadow: 0 0 26px var(--boss-color), 0 0 60px var(--boss-color), 0 4px 8px rgba(0, 0, 0, 0.8);
+    }
+    #bossIntroSub {
+      margin-top: 6px; font-size: clamp(13px, 2vw, 18px); letter-spacing: 0.3em; text-transform: uppercase;
+      color: var(--boss-color); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+    }
+    @keyframes bossIntro {
+      0% { opacity: 0; transform: scale(1.5); }
+      12% { opacity: 1; transform: scale(1); }
+      78% { opacity: 1; transform: scale(1); }
+      100% { opacity: 0; transform: scale(0.96); }
+    }
+    #flash { position: fixed; inset: 0; z-index: 14; pointer-events: none; background: #fff; opacity: 0; }
+    #flash.go { animation: flashOut 0.6s ease-out both; }
+    #flash.quick { opacity: 0.6; }
+    #flash.red { background: #ff2a2a; }
+    @keyframes flashOut { from { opacity: 0.6; } to { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      #bossIntro.show { animation: none; opacity: 1; }
+      #flash.go { animation: none; }
+      #bossBar.enraged #bossFill { animation: none; }
+    }
+
+    #win, #pause {
+      position: fixed; inset: 0; display: grid; place-items: center; z-index: 20;
+      background: rgba(16, 30, 44, 0.28);
+      backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+    }
+    #win.hidden, #pause.hidden { display: none; }
+    #pauseBtn { pointer-events: auto; cursor: pointer; border: 0; font: inherit; font-size: 13px; font-weight: 700; }
+    #pauseBtn:active { transform: scale(0.95); }
+    body.mouse-locked, body.mouse-locked * { cursor: none; }
+    .card {
+      text-align: center; color: #fff; padding: 28px 40px 24px;
+      border-radius: 20px; background: rgba(20, 38, 54, 0.72);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
+      animation: pop 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+    }
+    .card .title { font-size: 22px; font-weight: 700; letter-spacing: 0.02em; }
+    .card .big { font-size: 52px; font-weight: 800; color: #ffd76a; font-variant-numeric: tabular-nums; line-height: 1.15; margin: 6px 0 2px; }
+    .card .sub { font-size: 15px; opacity: 0.92; margin-top: 6px; }
+    #again, #menuBtn, #pauseResume, #pauseMenu {
+      margin-top: 16px; padding: 10px 24px; border: 0; border-radius: 999px;
+      background: #ffd76a; color: #22303f; font: inherit; font-size: 16px; font-weight: 800;
+      cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+      -webkit-tap-highlight-color: transparent;
+    }
+    #menuBtn, #pauseMenu {
+      margin-left: 8px; background: rgba(255, 255, 255, 0.14); color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.4); box-shadow: none;
+    }
+    #again:active, #menuBtn:active, #pauseResume:active, #pauseMenu:active { transform: scale(0.96); }
+
+    /* Lobby: shown when the page loads, and from the game-over card. */
+    body.in-lobby #hud, body.in-lobby #hint, body.in-lobby #hotbar,
+    body.in-lobby #touch, body.in-lobby #banner, body.in-lobby #bossBar,
+    body.in-lobby #pauseBtn { display: none !important; }
+    #lobby {
+      position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 20px;
+      background: radial-gradient(circle at 50% 35%, rgba(18, 34, 48, 0.34), rgba(10, 20, 32, 0.78));
+      backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); overflow-y: auto;
+    }
+    #lobby.hidden, #lobbyMain.hidden { display: none; }
+    .lobby-card {
+      width: min(430px, 100%); text-align: center; color: #fff; padding: 32px 30px 26px; border-radius: 22px;
+      border: 2px solid rgba(255, 255, 255, 0.22); background: rgba(20, 38, 54, 0.84);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4); animation: pop 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+    }
+    .lobby-kicker { font-size: 12px; font-weight: 800; letter-spacing: 0.22em; text-transform: uppercase; color: #8fe36a; }
+    .lobby-title { margin: 6px 0 8px; font-size: 42px; font-weight: 900; letter-spacing: 0.02em; color: #ffd76a; text-shadow: 0 3px 14px rgba(0, 0, 0, 0.35); }
+    .lobby-sub { margin: 0 0 22px; font-size: 15px; line-height: 1.45; opacity: 0.92; }
+    .lobby-btns { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
+    .lobby-btn {
+      width: 100%; padding: 13px 20px; border: 0; border-radius: 999px; font: inherit; font-size: 17px; font-weight: 800;
+      cursor: pointer; -webkit-tap-highlight-color: transparent; color: #fff; background: rgba(255, 255, 255, 0.16);
+      transition: transform 0.12s ease, background 0.12s ease;
+    }
+    .lobby-btn.primary { background: #ffd76a; color: #22303f; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+    .lobby-btn:hover, .lobby-btn:focus-visible { transform: translateY(-2px); outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 2px; }
+    .lobby-btn:active { transform: scale(0.97); }
+    .lobby-btn.reset-btn { margin-top: -2px; padding: 9px 16px; font-size: 14px; background: rgba(255, 110, 110, 0.2); color: #ffd0d0; }
+    .lobby-best { margin-top: 14px; font-size: 13px; opacity: 0.85; }
+    .lobby-hint { margin-top: 12px; font-size: 12.5px; opacity: 0.75; }
+    /* Main menu: title screen shown before the game starts. */
+    #main-menu {
+      position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; padding: 20px;
+      background: radial-gradient(circle at 50% 35%, rgba(18, 34, 48, 0.34), rgba(10, 20, 32, 0.78));
+      backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); overflow-y: auto;
+    }
+    #main-menu.hidden { display: none; }
+    .main-menu-card {
+      width: min(430px, 92%); text-align: center; color: #fff; padding: 40px 30px 34px; border-radius: 26px;
+      border: 2px solid rgba(255, 255, 255, 0.22); background: rgba(20, 38, 54, 0.86);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); animation: pop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+    }
+    .main-menu-kicker { font-size: 12px; font-weight: 800; letter-spacing: 0.25em; text-transform: uppercase; color: #8fe36a; }
+    .main-menu-title { margin: 8px 0 10px; font-size: 56px; font-weight: 900; letter-spacing: 0.03em; color: #ffd76a; text-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); }
+    .main-menu-sub { margin: 0 0 26px; font-size: 16px; line-height: 1.5; opacity: 0.92; }
+    .main-menu-btns { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+    .main-menu-btn {
+      width: 100%; padding: 15px 22px; border: 0; border-radius: 999px; font: inherit; font-size: 18px; font-weight: 800;
+      cursor: pointer; -webkit-tap-highlight-color: transparent; color: #fff; background: rgba(255, 255, 255, 0.16);
+      transition: transform 0.12s ease, background 0.12s ease;
+    }
+    .main-menu-btn.primary { background: #ffd76a; color: #22303f; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
+    .main-menu-btn:hover, .main-menu-btn:focus-visible { transform: translateY(-2px); outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 2px; }
+    .main-menu-btn:active { transform: scale(0.97); }
+    .main-menu-best { margin-top: 20px; font-size: 14px; opacity: 0.85; }
+    /* Settings page: full-screen overlay navigated from the main menu. */
+    #settings-page {
+      position: fixed; inset: 0; z-index: 46; display: grid; place-items: center; padding: 20px;
+      background: radial-gradient(circle at 50% 35%, rgba(18, 34, 48, 0.34), rgba(10, 20, 32, 0.78));
+      backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); overflow-y: auto;
+    }
+    #settings-page.hidden { display: none; }
+
+    /* Achievements page: full-screen overlay with 10 tiered sections. */
+    #achievements-page {
+      position: fixed; inset: 0; z-index: 46; display: grid; place-items: center; padding: 20px;
+      background: radial-gradient(circle at 50% 35%, rgba(18, 34, 48, 0.34), rgba(10, 20, 32, 0.78));
+      backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); overflow-y: auto;
+    }
+    #achievements-page.hidden { display: none; }
+    .achievements-card {
+      width: min(620px, 96%); color: #fff; border-radius: 22px;
+      border: 2px solid rgba(255, 255, 255, 0.22); background: rgba(20, 38, 54, 0.88);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5); animation: pop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+      overflow: hidden;
+    }
+    .achievements-header { padding: 22px 24px 14px; border-bottom: 1px solid rgba(255,255,255,0.12); }
+    .achievements-summary { display: flex; gap: 16px; margin-top: 10px; }
+    .summary-item { display: flex; flex-direction: column; gap: 2px; }
+    .summary-val { font-size: 20px; font-weight: 900; color: #ffd76a; }
+    .summary-label { font-size: 11px; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.1em; }
+    .achievements-scroll { max-height: 60vh; overflow-y: auto; padding: 10px 4px; }
+    .achievements-list { display: flex; flex-direction: column; gap: 6px; }
+    .ach-tier { margin: 14px 16px 6px; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.10); }
+    .ach-tier-title { font-size: 13px; font-weight: 900; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.8; }
+    .ach-item {
+      display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(255, 255, 255, 0.05); cursor: default;
+    }
+    .ach-item.locked { background: rgba(255, 255, 255, 0.03); opacity: 0.55; filter: grayscale(0.9); }
+    .ach-item.new { background: linear-gradient(135deg, rgba(255,215,106,0.25), rgba(255,215,106,0.08)); border: 1px solid rgba(255,215,106,0.5); animation: pop 0.3s both; }
+    .ach-icon { width: 40px; height: 40px; border-radius: 10px; background: rgba(255,255,255,0.10); color: #ffd76a; display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; border: 1px solid rgba(255,255,255,0.12); }
+    .ach-item.locked .ach-icon { background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.35); border-color: rgba(255,255,255,0.12); }
+    .ach-info { flex: 1; min-width: 0; }
+    .ach-name { font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ach-item.locked .ach-name { color: rgba(255,255,255,0.45); }
+    .ach-desc { font-size: 11.5px; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+    .ach-item.locked .ach-desc { opacity: 0.35; }
+    .ach-progress { flex-shrink: 0; width: 92px; height: 8px; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden; }
+    .ach-progress-fill { height: 100%; background: #ffd76a; width: 0%; border-radius: 4px; transition: width 0.4s ease; }
+    .ach-points { width: 56px; text-align: right; font-size: 12px; font-weight: 800; color: #ffe27a; opacity: 0.9; flex-shrink: 0; }
+    .ach-item.locked .ach-points { opacity: 0.35; }
+
+    /* Unlock notification toast. */
+    #achievement-toast {
+      position: fixed; top: 16px; left: 50%; transform: translate(-50%, -120%); z-index: 60;
+      display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-radius: 14px;
+      background: rgba(15, 25, 36, 0.92); border: 1px solid rgba(255, 215, 106, 0.45);
+      box-shadow: 0 14px 40px rgba(0,0,0,0.5); color: #fff; font-family: system-ui, sans-serif;
+      transition: transform 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+    }
+    #achievement-toast.shown { transform: translate(-50%, 0); }
+    #achievement-toast.transcendent { border-color: #ff6b9d; box-shadow: 0 0 30px rgba(255, 107, 157, 0.35); }
+    .toast-icon { width: 44px; height: 44px; border-radius: 12px; background: #ffd76a; color: #22303f; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; box-shadow: 0 4px 12px rgba(255,215,106,0.4); }
+    #achievement-toast.transcendent .toast-icon { background: #ff6b9d; color: #fff; box-shadow: 0 4px 14px rgba(255,107,157,0.5); }
+    .toast-body { flex: 1; min-width: 0; }
+    .toast-title { font-size: 15px; font-weight: 800; letter-spacing: 0.02em; }
+    .toast-desc { font-size: 12.5px; opacity: 0.85; margin-top: 2px; }
+    .toast-reward { font-size: 11px; opacity: 0.7; margin-top: 3px; text-transform: uppercase; letter-spacing: 0.1em; }
+    #achievement-toast.transcendent .toast-title { color: #ff6b9d; text-shadow: 0 0 10px rgba(255,107,157,0.4); }
+
+    .settings-title { margin: 0 0 16px; font-size: 26px; font-weight: 800; color: #ffe27a; }
+    .setting-row {
+      display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 10px; border-radius: 14px;
+      background: rgba(255, 255, 255, 0.08); font-size: 15px; font-weight: 700; text-align: left; cursor: pointer;
+    }
+    .setting-row .setting-name { flex: 1 1 auto; }
+    .setting-row input[type="range"] { flex: 0 1 150px; accent-color: #ffd76a; cursor: pointer; }
+    .setting-row input[type="checkbox"] { width: 22px; height: 22px; accent-color: #ffd76a; cursor: pointer; }
+    .setting-row select {
+      flex: 0 1 150px; padding: 7px 8px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.32);
+      background: rgba(255, 255, 255, 0.12); color: #fff; font: inherit; font-weight: 700; cursor: pointer;
+    }
+    .setting-row select option { background: #1a2c3c; color: #fff; }
+    .setting-val { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; opacity: 0.9; }
+    @media (max-width: 420px) {
+      .lobby-card { padding: 24px 18px 20px; }
+      .lobby-title { font-size: 34px; }
+      .setting-row input[type="range"] { flex-basis: 100px; }
+      .setting-row select { flex-basis: 118px; }
+    }
+    kbd {
+      display: inline-block; padding: 1px 8px; border-radius: 6px;
+      background: rgba(255, 255, 255, 0.18); border: 1px solid rgba(255, 255, 255, 0.35);
+      font: inherit; font-weight: 700;
+    }
+    @keyframes pop {
+      from { transform: scale(0.82); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    /* Champions page: two-column layout with selection on left, model+desc on right. */
+    #champions-page {
+      position: fixed; inset: 0; z-index: 46; display: grid; place-items: center; padding: 20px;
+      background: radial-gradient(circle at 50% 35%, rgba(18, 34, 48, 0.34), rgba(10, 20, 32, 0.78));
+      backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); overflow-y: auto;
+    }
+    #champions-page.hidden { display: none; }
+    .champions-card {
+      width: min(720px, 96%); color: #fff; border-radius: 22px;
+      border: 2px solid rgba(255, 255, 255, 0.22); background: rgba(20, 38, 54, 0.88);
+      box-shadow: 0 24px 70px rgba(0,0,0,0.5); animation: pop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+      overflow: hidden;
+    }
+    .champions-header { padding: 22px 24px 14px; border-bottom: 1px solid rgba(255,255,255,0.12); }
+    .champions-body { display: flex; gap: 0; min-height: 320px; }
+    .champions-list-col { flex: 0 0 200px; border-right: 1px solid rgba(255,255,255,0.12); padding: 12px; overflow-y: auto; max-height: 400px; }
+    .champions-list { display: flex; flex-direction: column; gap: 6px; }
+    .champion-item {
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px;
+      background: rgba(255, 255, 255, 0.05); cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease;
+      border: 2px solid transparent;
+    }
+    .champion-item:hover { background: rgba(255, 255, 255, 0.10); }
+    .champion-item.selected { background: rgba(255, 215, 106, 0.15); border-color: rgba(255, 215, 106, 0.5); }
+    .champion-item.locked { opacity: 0.45; filter: grayscale(0.8); cursor: not-allowed; }
+    .champion-item-icon { width: 36px; height: 36px; border-radius: 8px; background: rgba(255,255,255,0.10); display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+    .champion-item-name { font-size: 13px; font-weight: 800; }
+    .champion-item-status { font-size: 10px; opacity: 0.7; margin-top: 2px; }
+    .champions-preview-col { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; padding: 16px; gap: 12px; }
+    #championPreview { border-radius: 12px; background: rgba(0,0,0,0.2); }
+    .champion-info { text-align: center; width: 100%; }
+    .champion-name { font-size: 20px; font-weight: 900; color: #ffd76a; margin-bottom: 6px; }
+    .champion-desc { font-size: 13px; line-height: 1.45; opacity: 0.9; max-width: 280px; margin: 0 auto; }
+    @media (max-width: 640px) {
+      .champions-body { flex-direction: column; }
+      .champions-list-col { flex: none; border-right: none; border-bottom: 1px solid rgba(255,255,255,0.12); max-height: 200px; }
+      /* Three champions and a smaller preview so the whole page fits a phone screen. */
+      .champion-item { padding: 7px 10px; }
+      .champion-item-icon { width: 30px; height: 30px; font-size: 16px; }
+      #championPreview { width: 230px !important; height: 260px !important; }
+    }
+
+    /* ---------- Phones and small screens: compact in-game HUD ---------- */
+    @media (max-width: 600px) {
+      #hud { padding: 10px 10px; padding-top: max(10px, env(safe-area-inset-top)); gap: 6px; align-items: flex-start; }
+      .hud-left, .hud-right { gap: 5px; }
+      .pill { padding: 5px 9px; font-size: 12px; gap: 5px; }
+      .pill .dot { width: 8px; height: 8px; }
+      .hp { padding: 5px 8px; }
+      #hearts { font-size: 12px; gap: 1px; }
+      .lbl, #waveInfo, #skillChips, .pill.time, #fullBtn { display: none; }
+      .xpbar { width: 26px; height: 6px; }
+      #banner { font-size: 17px; padding: 8px 18px; max-width: calc(100vw - 24px); white-space: normal; text-align: center; }
+      #hint { font-size: 13px; white-space: normal; text-align: center; width: max-content; max-width: calc(100vw - 32px); line-height: 1.35; }
+    }
+    /* Touch layout: weapon info and automatic skills sit under the HUD at top-left; the bottom stays clear for the pad and the four round action buttons. */
+    .touch-ui #hotbar { left: 10px; right: auto; top: 120px; bottom: auto; transform: none; justify-content: flex-start; gap: 5px; max-width: calc(100vw - 20px); }
+    .touch-ui #hotbar .slot { width: 42px; height: 42px; border-radius: 11px; }
+    .touch-ui .slot-icon { font-size: 19px; }
+    .touch-ui .slot-cdtext { font-size: 11px; }
+    .touch-ui #hint { white-space: normal; text-align: center; width: max-content; max-width: calc(100vw - 32px); line-height: 1.35; }
+    /* Touch on a short, wide screen (landscape phone): the same compact top bar as the small portrait screens. */
+    @media (max-height: 500px) {
+      .touch-ui #hud { padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); gap: 6px; align-items: center; }
+      .touch-ui .hud-left, .touch-ui .hud-right { gap: 5px; flex-wrap: nowrap; }
+      .touch-ui .pill { padding: 5px 9px; font-size: 12px; gap: 5px; }
+      .touch-ui .pill .dot { width: 8px; height: 8px; }
+      .touch-ui .hp { padding: 5px 8px; }
+      .touch-ui #hearts { font-size: 12px; gap: 1px; }
+      .touch-ui .lbl, .touch-ui #waveInfo, .touch-ui #skillChips, .touch-ui .pill.time, .touch-ui #fullBtn { display: none; }
+      .touch-ui .xpbar { width: 26px; height: 6px; }
+      .touch-ui #banner { font-size: 17px; padding: 8px 18px; max-width: calc(100vw - 24px); white-space: normal; text-align: center; }
+    }
+    /* Very small phones (<= 360 px wide): shrink the top bar so it stays on one row. */
+    @media (max-width: 360px) {
+      #hud { padding: 8px 8px; padding-top: max(8px, env(safe-area-inset-top)); gap: 4px; align-items: center; }
+      .hud-left, .hud-right { gap: 4px; flex-wrap: nowrap; }
+      .pill { padding: 4px 7px; font-size: 11px; gap: 4px; }
+      .pill .dot { width: 7px; height: 7px; }
+      .hp { padding: 4px 6px; }
+      #hearts { font-size: 11px; gap: 1px; }
+      .xpbar { width: 16px; height: 5px; }
+      /* Small phones: compact title menu so it fits without scrolling. */
+      #main-menu, #lobby { padding: 12px; }
+      .main-menu-card, .lobby-card { padding: 22px 20px 18px; border-radius: 20px; }
+      .main-menu-kicker, .lobby-kicker { font-size: 10px; }
+      .main-menu-title, .lobby-title { font-size: 36px; margin: 4px 0 6px; }
+      .main-menu-sub, .lobby-sub { margin: 0 0 12px; font-size: 13px; line-height: 1.4; }
+      .main-menu-btns, .lobby-btns { gap: 8px; margin-top: 4px; }
+      .main-menu-btn, .lobby-btn { padding: 10px 18px; font-size: 15px; }
+      .main-menu-best, .lobby-best { margin-top: 10px; font-size: 12px; }
+    }
+    /* Very narrow phones (<= 300 px wide): shrink the pad and buttons so they do not overlap. */
+    @media (max-width: 300px) {
+      .wave-w, .xpbar { display: none; }
+      #pad { left: max(14px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); width: 96px; height: 96px; }
+      #knob { width: 46px; height: 46px; margin: -23px 0 0 -23px; }
+      #actions { right: max(14px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); gap: 10px; }
+      #jump, #slash { width: 68px; height: 68px; font-size: 14px; }
+      #spin { width: 50px; height: 50px; font-size: 12px; }
+      .touch-ui #hint { bottom: calc(max(20px, env(safe-area-inset-bottom)) + 228px); }
+    }
+    /* Short screens (landscape phones): compact title menu so every button fits without scrolling. */
+    @media (max-height: 520px) {
+      #main-menu, #lobby { padding: 10px; }
+      .main-menu-card, .lobby-card { padding: 14px 20px 12px; border-radius: 18px; }
+      .main-menu-kicker, .lobby-kicker { font-size: 10px; }
+      .main-menu-title, .lobby-title { margin: 2px 0 4px; font-size: 30px; }
+      .main-menu-sub, .lobby-sub { margin: 0 0 8px; font-size: 12px; line-height: 1.35; }
+      .main-menu-btns, .lobby-btns { gap: 6px; margin-top: 4px; }
+      .main-menu-btn, .lobby-btn { padding: 8px 16px; font-size: 14px; }
+      .main-menu-best, .lobby-best { margin-top: 8px; font-size: 12px; }
+      .lobby-hint { display: none; }
+    }
+    @media (max-height: 400px) {
+      .main-menu-sub, .lobby-sub { display: none; }
+      .main-menu-btn, .lobby-btn { padding: 7px 14px; font-size: 13px; }
+      .main-menu-btns, .lobby-btns { gap: 5px; }
+      .settings-title { margin-bottom: 6px; font-size: 18px; }
+      .setting-row { padding: 5px 10px; margin-bottom: 4px; font-size: 12px; }
+      .setting-row select { padding: 4px 6px; }
+    }
+    /* Short screens: the pages open from the top (nothing is cut off) and fit in less height. */
+    @media (max-height: 520px) {
+      #main-menu, #lobby, #settings-page, #achievements-page, #champions-page { place-items: start center; padding: 10px; }
+      .settings-title { margin: 0 0 8px; font-size: 20px; }
+      .setting-row { padding: 6px 10px; margin-bottom: 6px; font-size: 13px; border-radius: 10px; }
+      .settings-card .lobby-hint { display: none; }
+      .achievements-header { padding: 10px 16px 8px; }
+      .achievements-scroll { max-height: 46vh; }
+      .champions-header { padding: 10px 16px 8px; }
+      .champions-header p { display: none; }
+      .champions-body { min-height: 0; }
+      .champions-preview-col { padding: 8px; gap: 6px; }
+      #championPreview { width: 140px !important; height: 160px !important; }
+      .champion-name { font-size: 16px; margin-bottom: 2px; }
+      .champion-desc { font-size: 12px; line-height: 1.35; }
+    }
+    @media (max-height: 520px) and (min-width: 480px) {
+      .champions-body { flex-direction: row; }
+      .champions-list-col { flex: 0 0 170px; border-right: 1px solid rgba(255,255,255,0.12); border-bottom: 0; padding: 8px; max-height: 190px; }
+    }
+    @media (max-height: 400px) {
+      .champions-header { padding: 8px 14px 6px; }
+      #championPreview { width: 110px !important; height: 126px !important; }
+    }
+
+  </style>
+    <link rel="stylesheet" href="./src/weapons/weapons.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.js",
+      "three/addons/": "./vendor/addons/"
+    }
+  }
+  </script>
+  <script src="builda-sdk.js"></script>
+</head>
+<body>
+  <canvas id="game" tabindex="0" aria-label="Mote Runner, a 3D game in a plain field"></canvas>
+
+  <div id="hud">
+    <div class="hud-left">
+      <div class="pill"><span class="dot" aria-hidden="true"></span><span class="wave-w">Wave</span> <b id="waveNum">1</b> <span id="waveInfo">Get ready</span></div>
+      <div class="pill lv">Lv <b id="levelNum">1</b><span class="xpbar" aria-hidden="true"><i id="xpFill"></i></span></div>
+      <div class="pill hp"><span id="hearts" role="img" aria-label="Health"></span></div>
+      <div id="skillChips" aria-label="Skills"></div>
+    </div>
+    <div class="hud-right">
+      <div class="pill">Score <b id="score">0</b></div>
+      <div class="pill time"><span class="lbl">Time </span><b id="timer">0.0s</b></div>
+      <button id="fullBtn" class="pill fs" type="button" aria-label="Fullscreen">Full</button>
+      <button id="pauseBtn" class="pill" type="button" aria-label="Pause game">Pause</button>
+    </div>
+  </div>
+
+  <div id="hint">W/S run &middot; A/D turn &middot; Mouse look &middot; Space jump &middot; J or click attack &middot; K spin &middot; F weapon ultimate &middot; G open chest &middot; B weapons</div>
+
+  <div id="banner" role="status" aria-live="polite"></div>
+
+  <div id="bossBar" class="hidden" aria-live="polite">
+    <div id="bossName">The Devourer</div>
+    <div id="bossTrack"><div id="bossFill"></div></div>
+    <div id="bossSub">Wave 10 &middot; Boss</div>
+  </div>
+
+  <div id="bossIntro" aria-hidden="true">
+    <div>
+      <div id="bossIntroName">The Devourer</div>
+      <div id="bossIntroSub">Boss of wave 10</div>
+    </div>
+  </div>
+  <div id="flash" aria-hidden="true"></div>
+
+  <div id="hotbar" aria-label="Automatic skills"></div>
+
+  <div id="touch">
+    <div id="pad" aria-label="Move pad"><div id="knob"></div></div>
+    <div id="actions">
+      <button id="spin" type="button" aria-label="Spin attack">Spin</button>
+      <button id="slash" type="button" aria-label="Slash attack">Slash</button>
+      <button id="jump" type="button" aria-label="Jump">Jump</button>
+    </div>
+  </div>
+
+  <div id="levelup" class="hidden" role="dialog" aria-modal="true" aria-labelledby="luTitle">
+    <div class="lu-box">
+      <div class="lu-title" id="luTitle">Level up!</div>
+      <div class="lu-sub" id="luSub">Choose one skill</div>
+      <div id="skillCards"></div>
+      <div id="luConfirm" class="hidden">
+        <div class="confirm-card" id="confirmCard">
+          <div class="confirm-icon" id="confirmIcon">🔥</div>
+          <div class="confirm-name" id="confirmName">Fireball</div>
+          <div class="confirm-q" id="confirmQ">Are you sure you want this skill?</div>
+          <div class="confirm-now" id="confirmNow"></div>
+          <div class="confirm-btns">
+            <button id="confirmNo" type="button">No, go back</button>
+            <button id="confirmYes" type="button">Yes, take it</button>
+          </div>
+        </div>
+      </div>
+      <div class="lu-hint" id="luHint">Press <kbd>1</kbd> <kbd>2</kbd> or <kbd>3</kbd> to pick</div>
+      <div class="lu-hint hidden" id="confirmHint">Press <kbd>Enter</kbd> to confirm &middot; <kbd>Esc</kbd> to go back</div>
+    </div>
+  </div>
+
+  <div id="main-menu" class="hidden" role="dialog" aria-modal="true" aria-labelledby="mainMenuTitle">
+    <div class="main-menu-card">
+      <div class="main-menu-kicker">Endless wave survival</div>
+      <h1 class="main-menu-title" id="mainMenuTitle">Mote Runner</h1>
+      <p class="main-menu-sub">Fight waves of monsters in the open field. Pick a new skill each time you level up.</p>
+      <div class="main-menu-btns">
+        <button id="mainMenuPlayBtn" class="main-menu-btn primary" type="button">Start Game</button>
+        <button id="mainMenuAchievementsBtn" class="main-menu-btn" type="button">Achievements</button>
+        <button id="mainMenuChampionsBtn" class="main-menu-btn" type="button">Champions</button>
+        <button id="mainMenuWeaponsBtn" class="main-menu-btn" type="button">Weapons</button>
+        <button id="mainMenuSettingsBtn" class="main-menu-btn" type="button">Settings</button>
+      </div>
+      <div class="main-menu-best" id="mainMenuBest">Best: 0</div>
+    </div>
+  </div>
+
+  <div id="lobby" class="hidden" role="dialog" aria-modal="true" aria-labelledby="lobbyTitle">
+    <div class="lobby-card">
+      <div id="lobbyMain">
+        <div class="lobby-kicker">Endless wave survival</div>
+        <h1 class="lobby-title" id="lobbyTitle">Mote Runner</h1>
+        <p class="lobby-sub">Fight waves of monsters in the open field. Pick a new skill each time you level up.</p>
+        <div class="lobby-btns">
+          <button id="startBtn" class="lobby-btn primary" type="button">Start Game</button>
+          <button id="settingsBtn" class="lobby-btn" type="button">Settings</button>
+        </div>
+        <div class="lobby-best" id="lobbyBest">Best: 0</div>
+        <div class="lobby-hint">Press <kbd>Enter</kbd> to start</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="settings-page" class="hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="main-menu-card settings-card">
+      <h2 class="settings-title" id="settingsTitle">Settings</h2>
+      <label class="setting-row" for="setVolume">
+        <span class="setting-name">Sound volume</span>
+        <input id="setVolume" type="range" min="0" max="100" step="5" value="100" aria-label="Sound volume">
+        <span class="setting-val" id="setVolumeVal">100%</span>
+      </label>
+      <label class="setting-row" for="setMouseSens">
+        <span class="setting-name">Mouse sensitivity</span>
+        <input id="setMouseSens" type="range" min="25" max="300" step="5" value="100" aria-label="Mouse sensitivity">
+        <span class="setting-val" id="setMouseSensVal">100%</span>
+      </label>
+      <label class="setting-row" for="setCameraMode">
+        <span class="setting-name">Camera mode</span>
+        <select id="setCameraMode" aria-label="Camera mode">
+          <option value="free" selected>Free look</option>
+          <option value="follow">Follow behind</option>
+        </select>
+      </label>
+      <label class="setting-row" for="setShake">
+        <span class="setting-name">Screen shake</span>
+        <input id="setShake" type="checkbox" checked aria-label="Screen shake">
+      </label>
+      <label class="setting-row" for="setCharacter">
+        <span class="setting-name">Character</span>
+        <select id="setCharacter" aria-label="Character">
+          <option value="original">Original</option>
+          <option value="knight">Knight (clear wave 10)</option>
+          <option value="buff">Buff Wizard (clear wave 20)</option>
+          <option value="skinny">No muscles</option>
+        </select>
+      </label>
+      <div class="lobby-btns">
+        <button id="settingsCloseBtn" class="lobby-btn primary" type="button">Back</button>
+        <button id="settingsResetBtn" class="lobby-btn reset-btn" type="button">Reset progress</button>
+      </div>
+      <div class="lobby-hint">Press <kbd>Esc</kbd> to go back</div>
+    </div>
+  </div>
+
+  <div id="achievements-page" class="hidden" role="dialog" aria-modal="true" aria-labelledby="achievementsTitle">
+    <div class="achievements-card">
+      <div class="achievements-header">
+        <h2 class="settings-title" id="achievementsTitle">Achievements</h2>
+        <div class="achievements-summary">
+          <div class="summary-item"><span class="summary-val" id="achUnlocked">0</span><span class="summary-label">Unlocked</span></div>
+          <div class="summary-item"><span class="summary-val" id="achPoints">0</span><span class="summary-label">Points</span></div>
+          <div class="summary-item"><span class="summary-val" id="achPct">0%</span><span class="summary-label">Complete</span></div>
+        </div>
+      </div>
+      <div class="achievements-scroll">
+        <div id="achievementsList" class="achievements-list"></div>
+      </div>
+      <div class="lobby-btns">
+        <button id="achievementsCloseBtn" class="lobby-btn primary" type="button">Back</button>
+      </div>
+      <div class="lobby-hint">Press <kbd>Esc</kbd> to go back</div>
+    </div>
+  </div>
+
+  <!-- Champions page: full-screen overlay with champion selection UI. -->
+  <div id="champions-page" class="hidden" role="dialog" aria-modal="true" aria-labelledby="championsTitle">
+    <div class="champions-card">
+      <div class="champions-header">
+        <h2 class="settings-title" id="championsTitle">Champions</h2>
+        <p style="font-size:13px;opacity:0.8;margin-top:6px;">Select a champion to view its model and details.</p>
+      </div>
+      <div class="champions-body">
+        <div class="champions-list-col">
+          <div id="championsList" class="champions-list">
+            <!-- Champions will be added here. -->
+          </div>
+        </div>
+        <div class="champions-preview-col">
+          <canvas id="championPreview" width="280" height="320"></canvas>
+          <div class="champion-info">
+            <div class="champion-name" id="championName">Original Runner</div>
+            <div class="champion-desc" id="championDesc">The standard runner. A balanced fighter with solid melee and ranged capabilities.</div>
+          </div>
+        </div>
+      </div>
+      <div class="lobby-btns">
+        <button id="championsCloseBtn" class="lobby-btn primary" type="button">Back</button>
+      </div>
+      <div class="lobby-hint">Press <kbd>Esc</kbd> to go back</div>
+    </div>
+  </div>
+
+  <div id="achievement-toast" class="hidden" role="alert" aria-live="assertive">
+    <div class="toast-content">
+      <div class="toast-icon" id="toastIcon">🏆</div>
+      <div class="toast-body">
+        <div class="toast-title" id="toastTitle">Achievement Unlocked!</div>
+        <div class="toast-desc" id="toastDesc"></div>
+        <div class="toast-reward" id="toastReward"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="win" class="hidden" role="dialog" aria-live="polite">
+    <div class="card">
+      <div class="title" id="winTitle">Knocked out!</div>
+      <div class="big" id="winBig">0</div>
+      <div class="sub" id="winStats">Wave 0 &middot; 0.0s</div>
+      <div class="sub" id="winBest">Best: 0</div>
+      <button id="again" type="button">Run again</button><button id="menuBtn" type="button">Main menu</button>
+    </div>
+  </div>
+
+  <div id="pause" class="hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+    <div class="card">
+      <div class="title" id="pauseTitle">Paused</div>
+      <div class="sub">Press <kbd>Esc</kbd> to resume</div>
+      <button id="pauseResume" type="button">Resume</button><button id="pauseMenu" type="button">Main menu</button>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+CC0 textures from Poly Haven (https://polyhaven.com), 1k JPG, downloaded for Mote Runner.
+- aerial_grass_rock: https://polyhaven.com/a/aerial_grass_rock (CC0)
+- grass_path_2: https://polyhaven.com/a/grass_path_2 (CC0)
+- rock_face: https://polyhaven.com/a/rock_face (CC0)
+- wood_planks: https://polyhaven.com/a/wood_planks (CC0)
+- painted_plaster_wall: https://polyhaven.com/a/painted_plaster_wall (CC0)
+- clay_roof_tiles: https://polyhaven.com/a/clay_roof_tiles (CC0)

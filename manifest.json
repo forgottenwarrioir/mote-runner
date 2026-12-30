@@ -1,0 +1,15 @@
+{
+  "name": "Mote Runner",
+  "short_name": "Mote Runner",
+  "description": "A 3D runner game with weapons, abilities, bosses and achievements. Playable offline after first load.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#a9d7ff",
+  "theme_color": "#ffc233",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

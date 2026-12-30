@@ -1,0 +1,27 @@
+{
+    "title":  "Mote Runner",
+    "tagline":  "Fight endless waves of monsters in an open 3D field.",
+    "desc":  "A 3D wave-survival runner. Fight monsters, pick a new skill at each level, collect weapons and defeat bosses. Playable offline after the first load.",
+    "category":  "action",
+    "engine":  "h5",
+    "tags":  [
+                 "h5"
+             ],
+    "orientation":  "landscape",
+    "minChromeMajor":  89,
+    "minIOSMajor":  17,
+    "languages":  [
+                      "en"
+                  ],
+    "coverKind":  "palette",
+    "coverPalette":  "ember",
+    "buildEntry":  "index.html",
+    "bundleSize":  21042730,
+    "buildSize":  36899417,
+    "bundleUrl":  "https://builda-godot-play.poni.fun/cysj2/release/bundles/fe1f1d30dde90feac876466b0de8fa96.zip",
+    "bundleEntry":  "index.html",
+    "buildPrefix":  "builds/fe1f1d30dde90feac876466b0de8fa96",
+    "bundleVersion":  "fe1f1d30dde90feac876466b0de8fa96",
+    "bundleMd5":  "3d8e38aa1720df9373cb81a120aecb0a",
+    "sdkVersion":  "0.48.6"
+}
