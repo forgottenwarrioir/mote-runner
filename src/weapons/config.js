@@ -9,15 +9,30 @@ export const RARITY = {
 };
 
 /** Chest drop table in percent. Must add up to exactly 100 (checked when the game starts).
- * Only the nine new weapons drop from chests. The fifteen original weapons are not touched
- * and remain in the arsenal but never appear as chest rewards. */
-export const DROP_TABLE = [];
+ * The fifteen original weapons are the chest rewards. */
+export const DROP_TABLE = [
+  { id: 'soulrender', chance: 15 },
+  { id: 'worldbreaker', chance: 8 },
+  { id: 'voidpiercer', chance: 12 },
+  { id: 'phantomskiss', chance: 7 },
+  { id: 'titansgrief', chance: 10 },
+  { id: 'starfall', chance: 12 },
+  { id: 'infernalcrown', chance: 6 },
+  { id: 'wintersend', chance: 10 },
+  { id: 'stormcaller', chance: 5 },
+  { id: 'codex', chance: 4 },
+  { id: 'dragonfang', chance: 3 },
+  { id: 'eclipse', chance: 3 },
+  { id: 'aetherfang', chance: 2 },
+  { id: 'sunbreaker', chance: 2 },
+  { id: 'oblivion', chance: 1 },
+];
 
-/** Where chests come from. */
+/** Where chests come from. Boss kills drop chests; waves do not. */
 export const CHESTS = {
-  starter: 1,        // a new player gets this many, so the first weapon comes early
-  bossChance: 0.4,   // a boss kill drops one chest on the field with this chance (40 %); other waves drop none
-  maxOnField: 4,     // more than this and the extras wait on the field for the next chests to be opened
+  starter: 0,        // no starter chest: chests come from bosses only
+  bossChance: 0.4,   // a boss kill drops one chest on the field with this chance (40 %)
+  maxOnField: 4,     // more than this and the extras wait until a chest is opened
   openRadius: 2.2,   // metres
 };
 

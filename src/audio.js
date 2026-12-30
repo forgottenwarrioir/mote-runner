@@ -58,16 +58,25 @@ export function playLand() {
 
 export function playSlash(heavy = false) {
   tone({ f0: heavy ? 440 : 640, f1: heavy ? 150 : 240, dur: heavy ? 0.2 : 0.1, type: 'triangle', gain: 0.05 });
-  if (heavy) tone({ f0: 900, f1: 300, dur: 0.12, type: 'sine', gain: 0.035, delay: 0.03 });
+  if (heavy) {
+    tone({ f0: 900, f1: 300, dur: 0.12, type: 'sine', gain: 0.035, delay: 0.03 });
+    noise({ dur: 0.2, gain: 0.07, f: 1100, f1: 260, q: 0.9 });
+    noise({ dur: 0.14, gain: 0.05, f: 180, q: 0.7, kind: 'lowpass' });
+  } else {
+    noise({ dur: 0.11, gain: 0.05, f: 900, f1: 3200, q: 1.1 });
+  }
 }
 
 export function playSpin() {
   tone({ f0: 300, f1: 780, dur: 0.28, type: 'triangle', gain: 0.055 });
   tone({ f0: 600, f1: 300, dur: 0.2, type: 'sine', gain: 0.035, delay: 0.14 });
+  noise({ dur: 0.3, gain: 0.055, f: 600, f1: 2400, q: 1.2 });
+  noise({ dur: 0.18, gain: 0.03, f: 2400, f1: 700, q: 1.2, delay: 0.16 });
 }
 
 export function playHit() {
   tone({ f0: 250, f1: 120, dur: 0.09, type: 'square', gain: 0.045 });
+  noise({ dur: 0.08, gain: 0.06, f: 700, f1: 180, q: 0.7, kind: 'lowpass' });
 }
 
 export function playEnemyDie() {
@@ -181,24 +190,32 @@ const BOSS_VOICE = {
   abyssal:       { base: 38,  type: 'sawtooth', noise: 'rumble', chord: [76, 114, 152, 228] },
 };
 
-function noiseBurst({ dur = 0.3, gain = 0.06, delay = 0, f = 1200, q = 0.8, kind = 'bandpass' }) {
+// Procedural noise burst: t = Math.random() * 2 - 1 with a band-pass/low-pass/high-pass filter.
+// f is the start filter frequency, f1 the end frequency for a sweep (f1 = f: no sweep).
+// Great for sword whooshes, impacts, hiss, rumble and fire crackle - no audio files needed.
+export function noise({ dur = 0.3, gain = 0.06, delay = 0, f = 1200, f1 = f, q = 0.8, kind = 'bandpass' }) {
   if (!ctx || volume <= 0) return;
   try {
     const t0 = ctx.currentTime + delay;
-    const n = Math.floor(ctx.sampleRate * dur);
+    const n = Math.max(1, Math.floor(ctx.sampleRate * dur));
     const buf = ctx.createBuffer(1, n, ctx.sampleRate);
     const d = buf.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
     const src = ctx.createBufferSource(); src.buffer = buf;
-    const flt = ctx.createBiquadFilter(); flt.type = kind; flt.frequency.value = f; flt.Q.value = q;
+    const flt = ctx.createBiquadFilter(); flt.type = kind; flt.Q.value = q;
+    flt.frequency.setValueAtTime(Math.max(20, f), t0);
+    if (f1 !== f) flt.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(gain * volume, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(gain * volume, t0 + Math.min(0.02, dur * 0.3));
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(flt).connect(g).connect(ctx.destination);
     src.start(t0); src.stop(t0 + dur + 0.02);
   } catch { /* optional */ }
 }
+
+// Boss voice noise textures still use the old call shape (f, no sweep).
+function noiseBurst(o) { noise(o); }
 
 function texture(v, dur, gain, delay = 0) {
   switch (v.noise) {
@@ -207,7 +224,7 @@ function texture(v, dur, gain, delay = 0) {
     case 'static': for (let i = 0; i < 6; i++) noiseBurst({ dur: 0.04, gain, f: 3500, q: 3, delay: delay + i * dur / 7 }); break;
     case 'chime': [3, 4, 5].forEach((m, i) => tone({ f0: v.base * m * 2, dur: dur * 1.4, type: 'sine', gain: gain * 0.5, delay: delay + i * 0.04 })); break;
     case 'rumble': noiseBurst({ dur: dur * 1.3, gain: gain * 1.4, f: 120, q: 0.7, kind: 'lowpass', delay }); break;
-    case 'slash': noiseBurst({ dur: 0.18, gain, f: 2200, q: 1.2, delay }); break;
+    case 'slash': noiseBurst({ dur: 0.18, gain, f: 2600, f1: 900, q: 1.2, delay }); break;
     case 'whoosh': noiseBurst({ dur, gain: gain * 0.9, f: 600, q: 0.5, delay }); break;
     default: noiseBurst({ dur, gain: gain * 0.8, f: 300, q: 0.6, kind: 'lowpass', delay });
   }

@@ -202,12 +202,31 @@ export function createVfx(scene, { reducedMotion = false } = {}) {
     a.mesh.geometry = opts.ring ? arcRingGeo : opts.big ? arcBigGeo : arcSlashGeo;
     a.mesh.material.color.setHex(opts.color ?? 0xfff1c4);
     a.mesh.visible = false;
+    // Each swing arc emits a short light in its own colour.
+    if (opts.light !== 0) emitFlash(a.x, a.y + 0.2, a.z, opts.color ?? 0xfff1c4, opts.light ?? 16, 0, 0.35, 9);
   }
 
-  // ---- one pooled flash light ----
-  const flash = new THREE.PointLight(0xffd88a, 0, 11, 2);
-  scene.add(flash);
-  let flashActive = false, flashAge = 0, flashDelay = 0, flashPeak = 0;
+  // ---- pooled flash lights (3), so a slash, a hit burst and a pickup can glow together ----
+  const flashes = [];
+  for (let i = 0; i < 3; i++) {
+    const light = new THREE.PointLight(0xffd88a, 0, 11, 2);
+    scene.add(light);
+    flashes.push({ light, active: false, age: 0, delay: 0, life: 0.6, peak: 0 });
+  }
+  // Take the flash that is closest to finishing, then set it off.
+  function emitFlash(x, y, z, color, peak, delay, life = 0.6, distance = 11) {
+    let f = flashes[0], best = Infinity;
+    for (const q of flashes) {
+      const rem = q.active ? q.peak * Math.max(0, 1 - q.age / Math.max(0.01, q.life)) : -1;
+      if (rem < best) { best = rem; f = q; }
+    }
+    f.active = true; f.age = 0; f.delay = delay; f.life = life; f.peak = peak;
+    f.light.color.setHex(color);
+    f.light.distance = distance;
+    f.light.position.set(x, y, z);
+    f.light.intensity = 0;
+    return f;
+  }
 
   let seedCounter = 1;
 
@@ -264,13 +283,7 @@ export function createVfx(scene, { reducedMotion = false } = {}) {
     }
 
     const light = opts.light ?? PICKUP_VFX.light;
-    if (light > 0) {
-      flashActive = true;
-      flashAge = 0;
-      flashDelay = delay;
-      flashPeak = light;
-      flash.position.set(pos.x, pos.y + 0.3, pos.z);
-    }
+    if (light > 0) emitFlash(pos.x, pos.y + 0.3, pos.z, opts.lightColor ?? 0xffd88a, light, delay);
   }
 
   function update(dt) {
@@ -370,17 +383,18 @@ export function createVfx(scene, { reducedMotion = false } = {}) {
       a.mesh.material.opacity = Math.sin(Math.min(1, u * 1.1) * Math.PI) * (reducedMotion ? 0.35 : 0.85);
     }
 
-    // Flash light: quick ramp to peak, exponential decay to zero.
-    if (flashActive) {
-      flashAge += dt;
-      const t = flashAge - flashDelay;
+    // Flash lights: quick ramp to peak, exponential decay to zero.
+    for (const f of flashes) {
+      if (!f.active) continue;
+      f.age += dt;
+      const t = f.age - f.delay;
       if (t < 0) {
-        flash.intensity = flashPeak * 0.6 * clamp01(flashAge / Math.max(flashDelay, 1e-4));
+        f.light.intensity = f.peak * 0.6 * clamp01(f.age / Math.max(f.delay, 1e-4));
       } else {
-        flash.intensity = flashPeak * Math.exp(-t * 11);
-        if (t > 0.6) {
-          flashActive = false;
-          flash.intensity = 0;
+        f.light.intensity = f.peak * Math.exp(-t * 11);
+        if (t > f.life) {
+          f.active = false;
+          f.light.intensity = 0;
         }
       }
     }
@@ -395,9 +409,8 @@ export function createVfx(scene, { reducedMotion = false } = {}) {
     for (const r of rings) { r.active = false; r.mesh.visible = false; }
     for (const h of halos) { h.active = false; h.sprite.visible = false; }
     for (const a of arcs) { a.active = false; a.mesh.visible = false; }
-    flashActive = false;
-    flash.intensity = 0;
+    for (const f of flashes) { f.active = false; f.light.intensity = 0; }
   }
 
-  return { burst, slash, update, clear, flash, sparks };
+  return { burst, slash, update, clear, sparks };
 }

@@ -40,7 +40,8 @@ const BLUR = /* glsl */`
 
 const COMPOSITE = /* glsl */`
   uniform sampler2D tScene, tBloom, tOverlay; uniform vec2 uRes, uTexel;
-  uniform float uTime, uBloom, uVignette, uGrain, uSat, uContrast, uSharpen;
+  uniform float uTime, uBloom, uVignette, uGrain, uSat, uContrast, uSharpen, uTemp;
+  uniform vec3 uLift, uGamma, uGain;
   varying vec2 vUv;
   void main() {
     vec3 c = texture2D(tScene, vUv).rgb;
@@ -60,6 +61,11 @@ const COMPOSITE = /* glsl */`
     }
     vec3 b = texture2D(tBloom, vUv).rgb;
     c += b * uBloom;
+    // Colour grade: white balance, then lift / gamma / gain
+    // (lift = shadows, gain = highlights, gamma = mid tones).
+    c *= vec3(1.0 + uTemp, 1.0, 1.0 - uTemp * 0.9);
+    c = max(c, 0.0) * uGain + uLift * (1.0 - clamp(c, 0.0, 1.0));
+    c = pow(max(c, 0.0), 1.0 / uGamma);
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(l), c, uSat);
     // Gentle S-curve: a little more depth in the mid tones.
@@ -82,7 +88,11 @@ const COMPOSITE = /* glsl */`
 `;
 
 export function createPost(renderer, scene, camera, { enabled = true, msaa = true } = {}) {
-  const state = { enabled, bloom: 0.5, threshold: 0.66, knee: 0.3, vignette: 0.26, grain: 0.03, saturation: 1.08, contrast: 1.05, sharpen: 0.35 };
+  const state = {
+    enabled, bloom: 0.5, threshold: 0.66, knee: 0.3, vignette: 0.26, grain: 0.03, saturation: 1.02, contrast: 1.07, sharpen: 0.35,
+    // Colour grade: warm highlights (temperature), cool lifted shadows, slightly warm highlights.
+    temperature: 0.035, lift: [0.0, 0.004, 0.016], gain: [1.035, 1.0, 0.965], gamma: [1.0, 1.0, 1.0],
+  };
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const quadGeo = new THREE.PlaneGeometry(2, 2);
   const quad = new THREE.Mesh(quadGeo, null);
@@ -119,6 +129,8 @@ export function createPost(renderer, scene, camera, { enabled = true, msaa = tru
     uTime: { value: 0 }, uBloom: { value: state.bloom }, uVignette: { value: state.vignette },
     uGrain: { value: state.grain }, uSat: { value: state.saturation }, uContrast: { value: state.contrast },
     uSharpen: { value: 0.35 },
+    uTemp: { value: state.temperature },
+    uLift: { value: new THREE.Vector3(...state.lift) }, uGamma: { value: new THREE.Vector3(...state.gamma) }, uGain: { value: new THREE.Vector3(...state.gain) },
   });
 
   function setSize(w, h) {
@@ -161,6 +173,10 @@ export function createPost(renderer, scene, camera, { enabled = true, msaa = tru
       compMat.uniforms.uSat.value = state.saturation;
       compMat.uniforms.uContrast.value = state.contrast;
       compMat.uniforms.uSharpen.value = state.sharpen;
+      compMat.uniforms.uTemp.value = state.temperature;
+      compMat.uniforms.uLift.value.fromArray(state.lift);
+      compMat.uniforms.uGamma.value.fromArray(state.gamma);
+      compMat.uniforms.uGain.value.fromArray(state.gain);
       quad.material = compMat;
       renderer.setRenderTarget(null);
       renderer.render(quadScene, quadCam);

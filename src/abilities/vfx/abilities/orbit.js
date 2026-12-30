@@ -32,12 +32,14 @@ export default {
       handle.positions.push(V());
       if (i >= prevCount) pop(fx, handle, i);
     }
-    let born = 0;
+    let born = 0, litT = -1;
     liveOrbit?.kill(0.3);
     liveOrbit = fx.object(g, [bladeMat, ringMat, arcMat], {
       life: Infinity, fadeIn: 0.2, fadeOut: 0.3, follow: player,
       update: (k, dt) => {
         born += dt;
+        // The glowing blades light the ground around the player.
+        if (fx.light && born - litT > 0.22) { litT = born; fx.light({ follow: player, color: RING, intensity: 10 + 1.5 * n, distance: 6.5, life: 0.3, attack: 0.05 }); }
         handle.angle += spin * dt;
         ringMat.opacity = 0.38 + 0.12 * Math.sin(fx.time * 3);
         const base = g.position;
@@ -61,6 +63,7 @@ export default {
   stop() { liveOrbit?.kill(0.3); liveOrbit = null; },
   hit(fx, d) {
     const p = d.pos.clone ? d.pos.clone() : V(d.pos.x, d.pos.y, d.pos.z);
+    if (fx.light) fx.light({ pos: V(p.x, p.y + 0.5, p.z), color: LAV, intensity: 8, distance: 4, life: 0.2 });
     fx.burst(3, () => ({ pos: p, vel: V(rand(-3, 3), rand(0, 3), rand(-3, 3)), drag: 3, life: 0.3, size: 0.12, size1: 0.03, stretch: 1, shape: Shape.SPARK, color: C(LAV), color1: C(PURP) }));
   },
 };

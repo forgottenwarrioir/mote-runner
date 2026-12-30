@@ -1,7 +1,7 @@
 // Unique weapons, wired together. main.js only talks to this object.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CHESTS, QUALITY } from './config.js';
+import { CHESTS, DROP_TABLE, QUALITY } from './config.js';
 import { validateTable, openChest as rollChest } from './chest.js';
 import { createInventory } from './inventory.js';
 import { ARSENAL, weaponById } from './arsenal/index.js';
@@ -40,7 +40,6 @@ export function createWeaponSystem(host) {
 
   // ---------- chests in the field ----------
   const field = [];
-  syncField(player.pos.x, player.pos.z);
   const nearChest = () => { let best = null, d0 = CHESTS.openRadius; for (const c of field) { const d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z); if (d < d0 && c.t > 0.5) { d0 = d; best = c; } } return best; };
   // One chest on the field, a little way from (x, z), on the ground and inside the play ring.
   function placeChest(x, z) {
@@ -53,6 +52,7 @@ export function createWeaponSystem(host) {
   }
   // Waiting chests come onto the field near (x, z), up to the field limit. This runs only after a boss drop or when a chest is opened, never at the start of a run.
   function syncField(x, z) {
+    if (DROP_TABLE.length === 0) { clearField(); return; } // no chests when they have no reward
     const want = Math.min(inventory.chests, CHESTS.maxOnField);
     while (field.length < want) placeChest(x, z);
   }
@@ -64,6 +64,7 @@ export function createWeaponSystem(host) {
   }
   const removeField = (c) => { c.obj.removeFromParent(); const i = field.indexOf(c); if (i >= 0) field.splice(i, 1); };
   const clearField = () => { while (field.length) removeField(field[0]); };
+  syncField(player.pos.x, player.pos.z);
 
   // ---------- screens ----------
   let menu = false;
@@ -97,7 +98,7 @@ export function createWeaponSystem(host) {
     setRig: (r) => combat.setRig(r),
     combo: () => combat.combo(), swing: (c) => combat.swing(c), begin: (c) => combat.begin(c), strike: (c) => combat.strike(c), spin: (c) => combat.spin(c),
     onKill: (e) => combat.onKill(e), blocks: () => combat.blocks(), skillMul: () => combat.skillMul(), slowOf: (e) => combat.slowOf(e),
-    onBossKilled(e) { /* chest drops now come from any wave clear (40 %), not boss kills */ },
+    onBossKilled(e) { if (Math.random() < CHESTS.bossChance) award(1, e.x, e.z); },
     reset() { combat.reset(); clearField(); },
     update(dt) { combat.update(dt); },
     /** Runs every frame, also in menus. */

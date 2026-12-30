@@ -29,7 +29,7 @@ export default {
         life: dur, fadeIn: 0.8, fadeOut: 1, scale: V(R * rand(0.55, 0.75), R * rand(0.3, 0.42), R * rand(0.55, 0.75)), spin: rand(-0.3, 0.3) }) });
     }
 
-    let acc = 0, tend = 0;
+    let acc = 0, tend = 0, litT = 0;
     fx.task((t, dt) => {
       if (t > dur) return false;
       // drift in a small wandering circle like the mechanic
@@ -38,6 +38,8 @@ export default {
       for (const b of bodies) b.v.obj.position.set(centre.x + b.off.x, R * 0.25 + Math.sin(t + b.off.x) * 0.1, centre.z + b.off.z);
       acc += dt; tend += dt;
       const fade = Math.min(1, (dur - t) / 1.2);
+      // The glowing acid cloud lights the ground under it.
+      if (fx.light && t - litT > 0.35) { litT = t; fx.light({ pos: V(centre.x, 1, centre.z), color: ACID, intensity: (14 + 4 * ev.tier) * fade, distance: R * 2.2, life: 0.5, attack: 0.1 }); }
       if (acc > 0.06) {
         acc = 0;
         // layer 1: thick dark billows
@@ -68,6 +70,7 @@ export default {
     const L = d.level, ev = fx.evo(L);
     const to = posOf(d.enemy || d.pos);
     if (d.from) fx.bolt(posOf(d.from).setY(0.5), V(to.x, 0.6, to.z), { colA: YELLOW, colB: ACID, width: 0.14, life: 0.3, jag: 0.18, depth: 5, flicker: 0.3 });
+    if (fx.light) fx.light({ pos: V(to.x, 1, to.z), color: ACID, intensity: 16, distance: 5, life: 0.35 });
     fx.decal({ pos: to, radius: 1.0 + 0.1 * ev.tier, style: DecalStyle.STAIN, colA: YELLOW, colB: DARK, life: 2.5, fadeIn: 0.2, fadeOut: 1, intensity: 0.8 });
     fx.burst(10, () => ({ pos: V(to.x + rand(-0.4, 0.4), 0.2, to.z + rand(-0.4, 0.4)), vel: V(0, rand(0.6, 1.4), 0), life: 0.8, size: 0.1, size1: 0.2, shape: Shape.BUBBLE, color: C(YELLOW), color1: C(ACID) }));
     if (d.enemy) fx.setStatus(d.enemy, 'poisoned', 2);

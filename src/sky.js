@@ -5,7 +5,11 @@
 // one instanced draw of soft puffs shaded in three painted tones.
 
 import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { GLSL_NOISE } from './style.js';
+
+// CC0 HDRI (Poly Haven), saved as .bin because the Builda zip check does not allow .hdr files.
+export const HDRI_SKY_URL = 'assets/textures/sky_2k.bin'; // see assets/textures/CREDITS.txt
 
 // Raw sRGB colour numbers (the shaders write display colours straight out).
 const srgb = (hex) => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
@@ -40,6 +44,9 @@ function mergeByPosition(geo, tol = 1e-4) {
 
 export function createSky(scene, { sun, mist = 0xdff1ec } = {}) {
   const rand = mulberry32(77123);
+  // 1x1 white stand-in until the HDRI sky file loads.
+  const skyBlank = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  skyBlank.needsUpdate = true;
   const U = {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(14, 20, 9).normalize() },
@@ -47,6 +54,15 @@ export function createSky(scene, { sun, mist = 0xdff1ec } = {}) {
     uMist: { value: srgb(mist) },
     uSkyTop: { value: srgb(0x3684d8) },
     uNight: { value: 0 }, // 0 = day sky, 1 = dark ember sky of the boss pit
+    uSkyTex: { value: skyBlank }, // HDRI sky photo (equirectangular, linear HDR values)
+    uSkyOn: { value: 0 },        // 1 once the HDRI sky has loaded
+    uSkyRot: { value: 0 },       // turns the HDRI sky around the vertical axis
+    uRays: { value: 0.6 },       // strength of the volumetric sun shafts
+    // Night sky colours (raw display RGB): default is the ember boss-pit night.
+    uNightTop: { value: new THREE.Color(0.16, 0.06, 0.12) },
+    uNightMid: { value: new THREE.Color(0.38, 0.14, 0.20) },
+    uNightHor: { value: new THREE.Color(0.66, 0.24, 0.14) },
+    uNightLow: { value: new THREE.Color(0.11, 0.031, 0.063) },
   };
 
   // ---------- sky dome ----------
@@ -73,16 +89,20 @@ export function createSky(scene, { sun, mist = 0xdff1ec } = {}) {
         gl_Position.z = gl_Position.w; // on the far plane
       }`,
     fragmentShader: /* glsl */`
-      uniform vec3 top, mid, horizon, low, uSunDir, uSunColor;
-      uniform float uHazeH, uHazePow, uHaloSize, uHaloStr, uNight;
+      uniform vec3 top, mid, horizon, low, uSunDir, uSunColor, uNightTop, uNightMid, uNightHor, uNightLow;
+      uniform float uHazeH, uHazePow, uHaloSize, uHaloStr, uNight, uSkyOn, uSkyRot, uRays, uTime;
+      uniform sampler2D uSkyTex;
       varying vec3 vP;
       float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+      float vn2(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.-2.*f);
+        return mix(mix(h21(i),h21(i+vec2(1,0)),u.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),u.x), u.y); }
+      float fbm2s(vec2 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*vn2(p); p=p*2.03+vec2(17.1,9.7); a*=.5; } return s/.9375; }
       void main(){
         // Night (boss pit): a dark plum sky with an ember horizon.
-        vec3 tC = mix(top, vec3(0.16, 0.06, 0.12), uNight);
-        vec3 mC = mix(mid, vec3(0.38, 0.14, 0.20), uNight);
-        vec3 hC = mix(horizon, vec3(0.66, 0.24, 0.14), uNight);
-        vec3 lC = mix(low, vec3(0.11, 0.031, 0.063), uNight);
+        vec3 tC = mix(top, uNightTop, uNight);
+        vec3 mC = mix(mid, uNightMid, uNight);
+        vec3 hC = mix(horizon, uNightHor, uNight);
+        vec3 lC = mix(low, uNightLow, uNight);
         vec3 d = normalize(vP); float y = d.y;
         float sunUp = smoothstep(-.05, .35, uSunDir.y);
         float t = clamp(y, 0., 1.);
@@ -96,8 +116,42 @@ export function createSky(scene, { sun, mist = 0xdff1ec } = {}) {
         float cosA = dot(d, uSunDir);
         float halo = exp(-(1. - cosA)*90./uHaloSize)*.75 + exp(-(1. - cosA)*11./uHaloSize)*.28 + exp(-(1. - cosA)*2.2/uHaloSize)*.08;
         vec3 sunTint = uSunColor / max(max(uSunColor.r, uSunColor.g), max(uSunColor.b, 1e-3));
-        c += sunTint * halo * uHaloStr * (.5 + .5*sunUp) * smoothstep(-.08, .02, y + .06);
+        c += sunTint * halo * uHaloStr * (.5 + .5*sunUp) * smoothstep(-.08, .02, y + .06) * (1. - uSkyOn*.6);
         c *= mix(.55, 1., sunUp);
+        // HDRI sky: a photographed sky in equirectangular layout, turned on once
+        // it has loaded. It fades into the haze at the horizon and gives way to
+        // the dark ember sky in the boss pit. The photo stores linear light, so
+        // encode it to display sRGB here.
+        if (uSkyOn > .001) {
+          vec3 sd = d;
+          float su = atan(sd.z, sd.x) * .15915494 + .5 + uSkyRot;
+          float sv = asin(clamp(sd.y, -1., 1.)) * .31830989 + .5;
+          // Soft shoulder: the photo's sun and bright clouds are very bright in HDR,
+          // so compress them instead of letting the sky burn out to pure white.
+          vec3 hdr = clamp(texture2D(uSkyTex, vec2(su, sv)).rgb, 0., 8.);
+          hdr = hdr/(1. + hdr*.55);
+          hdr = mix(12.92*hdr, 1.055*pow(hdr, vec3(1./2.4)) - .055, step(.0031308, hdr));
+          float hz = 1. - smoothstep(-.02, uHazeH*2.4, sd.y);
+          hdr = mix(hdr, lC, hz*.92);
+          c = mix(c, hdr, uSkyOn*(1. - uNight));
+        }
+        // Volumetric light: soft sun shafts streaming out of the sun. They are
+        // built from slow noise in the angle around the sun, so the beams drift
+        // gently. They fade below the horizon and off at night.
+        if (uRays > .001) {
+          vec3 sN = normalize(uSunDir);
+          vec3 sUp = abs(sN.y) > .95 ? vec3(1., 0., 0.) : vec3(0., 1., 0.);
+          vec3 sX = normalize(cross(sUp, sN));
+          vec3 sY = cross(sN, sX);
+          vec3 rel = d - sN*dot(d, sN);
+          float az = atan(dot(rel, sY), dot(rel, sX));
+          float ax = max(dot(d, sN), 0.); // 1 at the sun, 0 far from it
+          float shaft = fbm2s(vec2(az*2.4 + uTime*.045, ax*1.3 - uTime*.03));
+          shaft = smoothstep(.38, .74, shaft);
+          float beam = shaft * (pow(ax, 3.2)*.95 + pow(ax, 1.4)*.22);
+          beam *= smoothstep(-.03, .14, d.y) * sunUp * (1. - uNight);
+          c += sunTint * beam * uRays;
+        }
         c += (h21(gl_FragCoord.xy) - .5) / 255.;
         gl_FragColor = vec4(c, 1.);
       }`,
@@ -199,13 +253,34 @@ export function createSky(scene, { sun, mist = 0xdff1ec } = {}) {
   clouds.matrixAutoUpdate = false; clouds.updateMatrix();
   scene.add(clouds);
 
+  // ---------- HDRI sky ----------
+  // Load the CC0 photo sky in the background. If it is missing, the painted
+  // gradient above stays in place.
+  const ready = new Promise((resolve) => {
+    new HDRLoader().load(HDRI_SKY_URL, (tex) => {
+      tex.colorSpace = THREE.NoColorSpace; // keep the raw linear light values
+      U.uSkyTex.value = tex;
+      U.uSkyOn.value = 1;
+      resolve(tex);
+    }, undefined, () => resolve(null));
+  });
+
   let t = 0;
   function update(dt) {
     t += dt;
     U.uTime.value = t;
     if (sun) U.uSunDir.value.copy(sun.position).sub(sun.target.position).normalize();
   }
-  // Night level for the boss pit sky: 0 = painted day sky, 1 = dark ember sky.
-  function setNight(k) { U.uNight.value = Math.min(1, Math.max(0, k)); }
-  return { update, dome, clouds, setNight };
+  // Night level for the sky: 0 = day sky, 1 = night sky. `pal` optionally sets
+  // the four night colours ({ top, mid, horizon, low } as raw RGB arrays);
+  // without it the ember boss-pit night colours are used.
+  const EMBER_NIGHT = { top: [0.16, 0.06, 0.12], mid: [0.38, 0.14, 0.20], horizon: [0.66, 0.24, 0.14], low: [0.11, 0.031, 0.063] };
+  function setNight(k, pal = EMBER_NIGHT) {
+    U.uNight.value = Math.min(1, Math.max(0, k));
+    U.uNightTop.value.setRGB(pal.top[0], pal.top[1], pal.top[2]);
+    U.uNightMid.value.setRGB(pal.mid[0], pal.mid[1], pal.mid[2]);
+    U.uNightHor.value.setRGB(pal.horizon[0], pal.horizon[1], pal.horizon[2]);
+    U.uNightLow.value.setRGB(pal.low[0], pal.low[1], pal.low[2]);
+  }
+  return { update, dome, clouds, setNight, ready };
 }

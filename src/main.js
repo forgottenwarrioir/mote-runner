@@ -78,7 +78,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap; // PCF shadows (PCFSoft is deprecated in r182 and falls back)
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.02;
+renderer.toneMappingExposure = 0.86; // natural, slightly darker tone
 initTextures(renderer);
 
 const SKY_FOG = 0xdff1ec; // warm pale haze that the painted sky melts into
@@ -134,7 +134,7 @@ function updateQuality(rawDt) {
 
 // ---------- lights ----------
 // Sky fill: a soft hemisphere light plus the sky environment map added below.
-const hemi = new THREE.HemisphereLight(0xcfe2ff, 0x7d7048, 0.8);
+const hemi = new THREE.HemisphereLight(0xcfe2ff, 0x7d7048, 0.72);
 scene.add(hemi);
 
 // Soft fill light from the opposite side of the sun, so the dark side of
@@ -144,7 +144,7 @@ fill.position.set(-12, 10, -8);
 fill.castShadow = false;
 scene.add(fill);
 
-const sun = new THREE.DirectionalLight(0xfff1d8, 2.9);
+const sun = new THREE.DirectionalLight(0xfff1d8, 2.75);
 sun.castShadow = true;
 sun.shadow.mapSize.set(mobile ? 512 : 1024, mobile ? 512 : 1024); // smaller shadow map: cheaper shadow pass
 sun.shadow.camera.near = 1;
@@ -155,6 +155,9 @@ sun.shadow.camera.top = 18;
 sun.shadow.camera.bottom = -18;
 sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.045; // keeps the big cave arch faces free of shadow acne
+// Soft shadows: three's PCF shadow filter samples a disk around each shadow
+// point; a larger radius widens the soft edge of the shadow.
+sun.shadow.radius = mobile ? 3 : 6;
 scene.add(sun);
 scene.add(sun.target);
 const SUN_OFFSET = new THREE.Vector3(14, 20, 9);
@@ -205,8 +208,8 @@ function fieldRadiusNow() { return pitT.m > 0 ? PIT_WALK_RADIUS : FIELD_RADIUS; 
 
 const PIT_DAY = {
   fog: new THREE.Color(SKY_FOG), fogNear: 320, fogFar: 1180,
-  sun: new THREE.Color(0xfff1d8), sunI: 2.9,
-  hemiSky: new THREE.Color(0xcfe2ff), hemiGnd: new THREE.Color(0x7d7048), hemiI: 0.8,
+  sun: new THREE.Color(0xfff1d8), sunI: 2.75,
+  hemiSky: new THREE.Color(0xcfe2ff), hemiGnd: new THREE.Color(0x7d7048), hemiI: 0.72,
   fill: new THREE.Color(0xb8d4ff), fillI: 0.55, env: 0.5,
 };
 const PIT_NIGHT = {
@@ -215,21 +218,41 @@ const PIT_NIGHT = {
   hemiSky: new THREE.Color(0x8a5a8a), hemiGnd: new THREE.Color(0x551508), hemiI: 0.85,
   fill: new THREE.Color(0xff6a3a), fillI: 0.3, env: 0.16,
 };
-// The sky and lights for the pit: k = 0 is the green day, k = 1 is the dark lava night.
+// Night mode (Settings): a clean blue night for the forest. The boss pit keeps
+// its own dark ember night on top of it.
+const NIGHT_MODE = {
+  fog: new THREE.Color(0x070c17), fogNear: 70, fogFar: 560,
+  sun: new THREE.Color(0x7f9cf0), sunI: 0.62,
+  hemiSky: new THREE.Color(0x22304f), hemiGnd: new THREE.Color(0x0a0f18), hemiI: 0.34,
+  fill: new THREE.Color(0x4258a0), fillI: 0.16, env: 0.07,
+};
+const NIGHT_SKY = { top: [0.012, 0.026, 0.07], mid: [0.03, 0.055, 0.13], horizon: [0.075, 0.11, 0.2], low: [0.02, 0.035, 0.07] };
+const NIGHT_EXPOSURE = 0.74; // Night mode also lowers the overall exposure, so the scene is really dark
+const PIT_SKY = { top: [0.16, 0.06, 0.12], mid: [0.38, 0.14, 0.20], horizon: [0.66, 0.24, 0.14], low: [0.11, 0.031, 0.063] };
+const _skyPal = { top: [0, 0, 0], mid: [0, 0, 0], horizon: [0, 0, 0], low: [0, 0, 0] };
+// The sky and lights: k = 0 is day, k = 1 is the ember boss-pit night. With the
+// Night mode setting on, day becomes the blue night first.
 function applyPitLook(k) {
-  scene.fog.color.copy(PIT_DAY.fog).lerp(PIT_NIGHT.fog, k);
-  scene.background.copy(PIT_DAY.fog).lerp(PIT_NIGHT.fog, k);
-  scene.fog.near = PIT_DAY.fogNear + (PIT_NIGHT.fogNear - PIT_DAY.fogNear) * k;
-  scene.fog.far = PIT_DAY.fogFar + (PIT_NIGHT.fogFar - PIT_DAY.fogFar) * k;
-  sun.color.copy(PIT_DAY.sun).lerp(PIT_NIGHT.sun, k);
-  sun.intensity = PIT_DAY.sunI + (PIT_NIGHT.sunI - PIT_DAY.sunI) * k;
-  hemi.color.copy(PIT_DAY.hemiSky).lerp(PIT_NIGHT.hemiSky, k);
-  hemi.groundColor.copy(PIT_DAY.hemiGnd).lerp(PIT_NIGHT.hemiGnd, k);
-  hemi.intensity = PIT_DAY.hemiI + (PIT_NIGHT.hemiI - PIT_DAY.hemiI) * k;
-  fill.color.copy(PIT_DAY.fill).lerp(PIT_NIGHT.fill, k);
-  fill.intensity = PIT_DAY.fillI + (PIT_NIGHT.fillI - PIT_DAY.fillI) * k;
-  scene.environmentIntensity = PIT_DAY.env + (PIT_NIGHT.env - PIT_DAY.env) * k;
-  sky.setNight(k);
+  const m = settings.night ? 1 : 0;
+  const mixC = (out, day, nm, pit) => out.copy(day).lerp(nm, m).lerp(pit, k);
+  const mixN = (day, nm, pit) => { const b = day + (nm - day) * m; return b + (pit - b) * k; };
+  mixC(scene.fog.color, PIT_DAY.fog, NIGHT_MODE.fog, PIT_NIGHT.fog);
+  scene.background.copy(scene.fog.color);
+  scene.fog.near = mixN(PIT_DAY.fogNear, NIGHT_MODE.fogNear, PIT_NIGHT.fogNear);
+  scene.fog.far = mixN(PIT_DAY.fogFar, NIGHT_MODE.fogFar, PIT_NIGHT.fogFar);
+  mixC(sun.color, PIT_DAY.sun, NIGHT_MODE.sun, PIT_NIGHT.sun);
+  sun.intensity = mixN(PIT_DAY.sunI, NIGHT_MODE.sunI, PIT_NIGHT.sunI);
+  mixC(hemi.color, PIT_DAY.hemiSky, NIGHT_MODE.hemiSky, PIT_NIGHT.hemiSky);
+  mixC(hemi.groundColor, PIT_DAY.hemiGnd, NIGHT_MODE.hemiGnd, PIT_NIGHT.hemiGnd);
+  hemi.intensity = mixN(PIT_DAY.hemiI, NIGHT_MODE.hemiI, PIT_NIGHT.hemiI);
+  mixC(fill.color, PIT_DAY.fill, NIGHT_MODE.fill, PIT_NIGHT.fill);
+  fill.intensity = mixN(PIT_DAY.fillI, NIGHT_MODE.fillI, PIT_NIGHT.fillI);
+  scene.environmentIntensity = mixN(PIT_DAY.env, NIGHT_MODE.env, PIT_NIGHT.env);
+  for (const key of ['top', 'mid', 'horizon', 'low']) {
+    const a = NIGHT_SKY[key], b = PIT_SKY[key], o = _skyPal[key];
+    o[0] = a[0] + (b[0] - a[0]) * k; o[1] = a[1] + (b[1] - a[1]) * k; o[2] = a[2] + (b[2] - a[2]) * k;
+  }
+  sky.setNight(Math.max(k, m), _skyPal);
   styleSetSun(sun);
 }
 
@@ -270,20 +293,33 @@ function updatePit(dt) {
   }
 }
 
-// Image-based lighting: turn the painted sky into an environment map, so metal,
+// Image-based lighting: turn the sky into an environment map, so metal,
 // glossy and wet surfaces reflect the sky and shadows get a soft sky fill.
-{
+// It starts from the painted sky, then is rebuilt from the HDRI sky photo once
+// that file has loaded.
+let envRT = null;
+function buildEnv(hdrTex) {
   try {
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envScene = new THREE.Scene();
-    envScene.add(new THREE.Mesh(sky.dome.geometry, sky.dome.material));
-    scene.environment = pmrem.fromScene(envScene, 0, 0.1, 1000).texture;
+    let rt;
+    if (hdrTex) {
+      rt = pmrem.fromEquirectangular(hdrTex);
+    } else {
+      const envScene = new THREE.Scene();
+      envScene.add(new THREE.Mesh(sky.dome.geometry, sky.dome.material));
+      rt = pmrem.fromScene(envScene, 0, 0.1, 1000);
+    }
+    if (envRT) envRT.dispose();
+    envRT = rt;
+    scene.environment = rt.texture;
     scene.environmentIntensity = 0.5;
     pmrem.dispose();
   } catch {
     // Without an environment map the game still looks fine in direct light.
   }
 }
+buildEnv(null);
+sky.ready.then((tex) => { if (tex) { buildEnv(tex); applyPitLook(pit.night); } });
 
 // Desktop post pipeline: bloom on emissive and hot pixels, colour grade and vignette.
 // Phones draw straight to the screen to keep the frame rate up.
@@ -434,12 +470,13 @@ if (!wizardUnlocked && championById('buff')?.unlocked) wizardUnlocked = true;
 // ---------- saved settings (changed in the lobby) ----------
 const SETTINGS_KEY = 'mote-runner-settings';
 function loadSettings() {
-  const out = { volume: 100, shake: true, mouseSens: 100, cameraMode: mobile ? 'follow' : 'free', character: 'original' };
+  const out = { volume: 100, shake: true, night: false, mouseSens: 100, cameraMode: 'free', character: 'original' };
   try {
     const v = JSON.parse(localStorage.getItem(SETTINGS_KEY));
     if (v && typeof v === 'object') {
       if (Number.isFinite(v.volume)) out.volume = Math.max(0, Math.min(100, Math.round(v.volume)));
       if (typeof v.shake === 'boolean') out.shake = v.shake;
+      if (typeof v.night === 'boolean') out.night = v.night;
       if (Number.isFinite(v.mouseSens)) out.mouseSens = Math.max(25, Math.min(300, Math.round(v.mouseSens)));
       if (v.cameraMode === 'follow' || v.cameraMode === 'free') out.cameraMode = v.cameraMode;
       if (v.character === 'original') out.character = 'original';
@@ -460,8 +497,8 @@ function saveSettings() {
   }
 }
 const settings = loadSettings(); // { volume: 0-100, shake: boolean, mouseSens: 25-300 percent, cameraMode: 'free' | 'follow', character: 'original' | 'knight' | 'buff' | 'skinny', weapon }
-// On a phone or tablet, start in follow camera so the view tracks the player.
-if (mobile) settings.cameraMode = 'follow';
+// Phones and tablets also start in free look. Dragging a finger on the field turns the camera.
+applyPitLook(0); // a saved Night mode setting applies from the first frame
 
 // ---------- character perks ----------
 // Knight: takes 5% less damage. Buff Wizard (both wizard models): spells deal 10% more damage.
@@ -944,6 +981,7 @@ const setMouseSensEl = document.getElementById('setMouseSens');
 const setMouseSensValEl = document.getElementById('setMouseSensVal');
 const setCameraModeEl = document.getElementById('setCameraMode');
 const setShakeEl = document.getElementById('setShake');
+const setNightEl = document.getElementById('setNight');
 const setCharacterEl = document.getElementById('setCharacter');
 const menuBtnEl = document.getElementById('menuBtn');
 const pauseEl = document.getElementById('pause');
@@ -973,6 +1011,7 @@ function applySettings() {
   setMouseSensValEl.textContent = `${settings.mouseSens}%`;
   setCameraModeEl.value = settings.cameraMode;
   setShakeEl.checked = settings.shake;
+  if (setNightEl) setNightEl.checked = !!settings.night;
   setCharacterEl.value = settings.character;
   for (const opt of setCharacterEl.options) {
     if ((opt.value === 'buff' || opt.value === 'skinny') && !wizardUnlocked) opt.disabled = true;
@@ -1233,6 +1272,11 @@ setShakeEl.addEventListener('change', () => {
   if (!settings.shake) state.trauma = 0;
   saveSettings();
 });
+setNightEl.addEventListener('change', () => {
+  settings.night = !!setNightEl.checked;
+  saveSettings();
+  applyPitLook(pit.night); // switch the sky and lights right away
+});
 setCharacterEl.addEventListener('change', () => {
   const val = setCharacterEl.value;
   if ((val === 'buff' || val === 'skinny') && !wizardUnlocked) return;
@@ -1453,7 +1497,7 @@ let padPointer = null;
 function setTouchUi(on) {
   document.body.classList.toggle('touch-ui', on);
   hintEl.textContent = on
-    ? 'Drag the pad to run · Tap Slash, Spin, Jump and the round Ultimate button · Tap Open chest when it shows'
+    ? 'Drag the pad to run · Drag the field to look around · Tap Slash, Spin, Jump and the round Ultimate button · Tap Open chest when it shows'
     : 'W/S run · A/D turn · Mouse look · Space jump · J slash · K spin · F weapon ultimate · G open chest · B weapons';
 }
 
@@ -1548,13 +1592,42 @@ for (const el of [slashEl, spinEl]) {
   el.addEventListener('pointerleave', actionRelease);
 }
 
-// Tap anywhere on the empty field to attack (mobile fallback for the touch layer).
+// Drag on the empty field to look around (free look), or tap it to attack.
+const touchLook = { id: null, x: 0, y: 0, moved: 0 };
+const TOUCH_LOOK = 1.4; // a finger drag turns a little faster than a mouse move
+
 touchEl.addEventListener('pointerdown', (e) => {
-  if (e.target !== touchEl) return;
+  if (e.target !== touchEl) return; // the pad and the buttons handle their own touches
   e.preventDefault();
   unlockAudio();
-  slashPressed();
+  if (touchLook.id !== null) return; // one look finger at a time
+  touchLook.id = e.pointerId;
+  touchLook.x = e.clientX;
+  touchLook.y = e.clientY;
+  touchLook.moved = 0;
+  try { touchEl.setPointerCapture(e.pointerId); } catch { /* capture is optional */ }
 });
+touchEl.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== touchLook.id) return;
+  const dx = e.clientX - touchLook.x;
+  const dy = e.clientY - touchLook.y;
+  touchLook.x = e.clientX;
+  touchLook.y = e.clientY;
+  touchLook.moved += Math.abs(dx) + Math.abs(dy);
+  if (state.phase !== 'playing' && state.phase !== 'ready') return;
+  // The same look input as the mouse: free look turns the camera, follow behind turns the runner.
+  mouseLook.dx += dx * TOUCH_LOOK;
+  mouseLook.dy += dy * TOUCH_LOOK;
+});
+function endTouchLook(e) {
+  if (e.pointerId !== touchLook.id) return;
+  touchLook.id = null;
+  // A short tap on the field is an attack. A drag is only a look.
+  if (e.type === 'pointerup' && touchLook.moved < 8) slashPressed();
+}
+touchEl.addEventListener('pointerup', endTouchLook);
+touchEl.addEventListener('pointercancel', endTouchLook);
+window.addEventListener('blur', () => { touchLook.id = null; });
 
 againEl.addEventListener('click', () => {
   unlockAudio();
@@ -2067,8 +2140,6 @@ function clearWave() {
   }
   recordWaveClear(waveSys.wave);
   updateHud();
-  // Any wave can drop a chest: 40 % chance per level, not just boss waves.
-  if (Math.random() < 0.4) weapons.award(1, player.pos.x, player.pos.z);
 }
 
 function updateWaves(dt) {
@@ -2268,8 +2339,8 @@ function updatePlayer(dt) {
   turn = Math.max(-1, Math.min(1, turn));
   const len = Math.max(Math.abs(fwd), Math.abs(turn));
 
-  // Mouse look: moving the locked mouse turns the camera (free) or the runner (follow)
-  // and tilts the view. The sensitivity setting scales the mouse move (100% = base speed).
+  // Mouse look (and a finger drag on a touch screen): it turns the camera (free) or the
+  // runner (follow) and tilts the view. The sensitivity setting scales the move (100% = base speed).
   if (mouseLook.dx !== 0 || mouseLook.dy !== 0) {
     const sens = MOUSE_SENS * (settings.mouseSens / 100);
     if (settings.cameraMode === 'follow') player.facing -= mouseLook.dx * sens;
@@ -2411,7 +2482,7 @@ renderer.setAnimationLoop(() => {
     legacySkillFx.visible = !abilityFx.loaded;
     abilityFx.update(sdt);
     const bossDark = bossFx.update(sdt, bossState ? bossState.e : null);
-    renderer.toneMappingExposure = 1.02 * (1 - 0.42 * bossDark);
+    renderer.toneMappingExposure = 0.86 * (settings.night ? NIGHT_EXPOSURE : 1) * (1 - 0.42 * bossDark);
 
     enemies.update(sdt, state.t, {
       active: state.phase === 'playing',

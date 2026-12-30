@@ -16,12 +16,12 @@
     "coverKind":  "palette",
     "coverPalette":  "ember",
     "buildEntry":  "index.html",
-    "bundleSize":  21042730,
-    "buildSize":  36899417,
-    "bundleUrl":  "https://builda-godot-play.poni.fun/cysj2/release/bundles/fe1f1d30dde90feac876466b0de8fa96.zip",
+    "bundleSize":  24663560,
+    "buildSize":  42380420,
+    "bundleUrl":  "https://builda-godot-play.poni.fun/cysj2/release/bundles/e3e808ad5a0e21488307fc5a9aaefb45.zip",
     "bundleEntry":  "index.html",
-    "buildPrefix":  "builds/fe1f1d30dde90feac876466b0de8fa96",
-    "bundleVersion":  "fe1f1d30dde90feac876466b0de8fa96",
-    "bundleMd5":  "3d8e38aa1720df9373cb81a120aecb0a",
+    "buildPrefix":  "builds/e3e808ad5a0e21488307fc5a9aaefb45",
+    "bundleVersion":  "e3e808ad5a0e21488307fc5a9aaefb45",
+    "bundleMd5":  "cba8670800afecf5c37437ace5f1fd37",
     "sdkVersion":  "0.48.6"
 }

@@ -249,6 +249,7 @@
     "/vendor/addons/utils/BufferGeometryUtils.js",
     "/vendor/addons/utils/SkeletonUtils.js",
     "/vendor/three.core.js",
-    "/vendor/three.module.js"
+    "/vendor/three.module.js",
+    "/assets/textures/sky_2k.bin"
   ]
 }

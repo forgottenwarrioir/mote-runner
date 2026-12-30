@@ -41,6 +41,8 @@ export function slash(fx, o) {
   u.uA.value.set(o.cols[0]); u.uB.value.set(o.cols[1]); u.uC.value.set(o.cols[2] ?? o.cols[1]);
   m.material.blending = o.blend ?? THREE.AdditiveBlending;
   m.rotation.set(o.pitch ?? 0, o.yaw ?? 0, o.tilt ?? 0, 'YXZ');
+  // Every slash flashes a light in its own colour so it brightens the ground and enemies.
+  if (fx.light) fx.light({ pos: start.clone().add(V(0, 0.9, 0)), color: o.cols[0], intensity: 22 * (o.w ?? 1), distance: 10, life: Math.min(0.35, life), attack: 0.01 });
   return fx.object(m, [m.material], { pos: start, scale: 1, life, fadeIn: 0, fadeOut: life * 0.55, onEnd: () => { if (slashPool.length < 24) slashPool.push(m); },
     update: (k) => { u.uHead.value = Math.min(1.001, ease.out(Math.min(1, k / (o.sweep ?? 0.45)))); if (o.move) m.position.copy(start).addScaledVector(o.move, k * life); m.scale.setScalar(1 + (o.grow ?? 0.08) * k); } });
 }
@@ -110,13 +112,15 @@ export function tipTrail(fx, w, dur, { hand = 'R', colA, colB, width = 0.5, life
 }
 /** Glowing projectile body: core, ribbon and a per-frame emitter. */
 export function bolt3(fx, shot, { colA, colB, size = 0.2, trail = 0.35, tlife = 0.25, geo = 'sphere', stretch = 1, core = 1, noise = 3, emit, rate = 40, spin = 0, body } = {}) {
-  let acc = 0;
+  let acc = 0, litAcc = 0;
   const tr = trail ? fx.trail({ target: shot, width: trail, life: tlife, colA, colB }) : null;
   const q = () => aimQ(shot.vel, V(0, 0, 1));
   const b = body ? body(fx) : fx.volume({ geo, pos: shot.position, scale: stretch === 1 ? size : V(size, size, size * stretch), colA, colB, edge: colA, core, fresnel: 1.4, noiseScale: noise, flow: 2, life: 30, fadeIn: 0.03, fadeOut: 0.08 });
   fx.task((t, dt) => {
     if (b) { b.obj.position.copy(shot.position); b.obj.quaternion.copy(q()); if (spin) b.obj.rotateZ(spin * t); }
     if (emit) { acc += dt * rate * fx.particles; while (acc >= 1) { acc -= 1; emit(shot.position, t); } }
+    // The flying bolt carries a light with it.
+    if (fx.light) { litAcc += dt; if (litAcc > 0.07) { litAcc = 0; fx.light({ follow: shot, color: colA, intensity: 16, distance: 7, life: 0.16, attack: 0.02 }); } }
     return !shot.dead;
   }, () => { tr?.stop(); b?.kill(0.08); });
 }
@@ -127,11 +131,17 @@ export function motes(fx, c, r, n, { colA, colB, shape = Shape.GLOW, size = 0.14
 /** Outward burst. */
 export function burst(fx, p, n, { colA, colB, shape = Shape.SPARK, speed = 7, size = 0.14, life = 0.5, up = 0.6, drag = 2.5, gravity = 0, stretch, spin = 0, flat = false } = {}) {
   fx.burst(n, () => { const d = randDir(); d.y = flat ? rand(0, 0.15) : Math.abs(d.y) * up + 0.1; return { pos: p, vel: d.multiplyScalar(speed * rand(0.35, 1)), drag, gravity, life: life * rand(0.6, 1.2), size: size * rand(0.7, 1.3), size1: size * 0.25, stretch: stretch ?? (shape === Shape.SPARK ? 1.2 : 0), shape, color: C(colA), color1: C(colB), spin: rand(-spin, spin) }; });
+  // Bigger bursts also flash a short light in their main colour.
+  if (fx.light && n >= 4) fx.light({ pos: p.clone().add(V(0, 0.6, 0)), color: colA, intensity: Math.min(45, 6 + n * 0.9), distance: Math.min(13, 5 + n * 0.25), life: 0.28, attack: 0.02 });
 }
 /** Column of energy that grows out of the ground. */
 export function pillar(fx, pos, r, h, { colA, colB, life = 0.8, edge = colA, noise = 3, flow = 3, core = 0.4, bands = 0, rise = 0.18, taper = 0.6 } = {}) {
+  if (fx.light) fx.light({ pos: pos.clone().add(V(0, h * 0.4, 0)), color: colA, intensity: 55, distance: Math.max(9, r * 6), life: Math.min(life, 0.7), attack: 0.03 });
   return fx.volume({ geo: 'cylinder', pos, scale: V(r, h, r), scaleFn: (k) => { const u = ease.out(Math.min(1, k / rise)); return V(r * (1 - taper * Math.max(0, k - 0.5) * 2), Math.max(0.01, h * u), r * (1 - taper * Math.max(0, k - 0.5) * 2)); },
     colA, colB, edge, noiseScale: noise, flow, core, bands, fresnel: 1.3, life, fadeIn: 0.04, fadeOut: life * 0.45, side: THREE.DoubleSide, maxScale: 40, dissolve: (k) => Math.max(0, k - 0.45) * 1.1 });
 }
 /** Large rune / magic circle on the ground. */
-export const sigil = (fx, pos, r, o) => fx.decal({ pos, y: 0.05, radius: r, style: DecalStyle.RUNES, fadeIn: 0.15, fadeOut: 0.4, progress: (k) => Math.min(1, k * 3), ...o });
+export const sigil = (fx, pos, r, o) => {
+  if (fx.light) fx.light({ pos: pos.clone().add(V(0, 0.8, 0)), color: o.colA ?? 0xffffff, intensity: 20, distance: Math.max(7, r * 2.2), life: Math.min(o.life ?? 1.2, 1.4), attack: 0.12 });
+  return fx.decal({ pos, y: 0.05, radius: r, style: DecalStyle.RUNES, fadeIn: 0.15, fadeOut: 0.4, progress: (k) => Math.min(1, k * 3), ...o });
+};

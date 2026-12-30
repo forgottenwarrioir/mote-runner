@@ -51,10 +51,13 @@ export default {
     if (ev.tier >= 5) fx.decal({ follow: player, offset: dir.clone().multiplyScalar(-0.8).add(V(0, 2.2, 0)), radius: orbitR * 1.2, style: DecalStyle.SIGIL, colA: SILVER, colB: VIOLET, count: 16, life: spin + fly, fadeIn: 0.1, fadeOut: 0.4, rotSpeed: 3, orient: new THREE.Quaternion().setFromUnitVectors(Y, dir.clone().negate()), intensity: 0.8 });
 
     const pp = new THREE.Vector3();
+    let litT = -1;
     fx.object(mesh, [mat], {
       life: spin + fly + 0.15, fadeIn: 0.08, fadeOut: 0.3,
       update: (k, dt, it) => {
         const t = it.t;
+        // The spinning spectral blades light the area around the player.
+        if (fx.light && t - litT > 0.2) { litT = t; fx.light({ follow: player, color: VIOLET, intensity: 16, distance: 8, life: 0.28, attack: 0.04 }); }
         posOf(player, pp);
         for (let i = 0; i < count; i++) {
           const b = blades[i];
@@ -95,6 +98,7 @@ export default {
 };
 
 function cut(fx, p, dir, ev) {
+  if (fx.light) fx.light({ pos: p.clone(), color: VIOLET, intensity: 14, distance: 6, life: 0.2 });
   fx.emit({ pos: p, life: 0.12, size: 0.9, size1: 1.5, shape: Shape.STAR, color: C(WHITE), color1: C(VIOLET), fadeIn: 0 });
   fx.burst(6, () => ({ pos: p.clone(), vel: dir.clone().multiplyScalar(rand(1, 3)).add(V(rand(-2, 2), rand(0, 2), rand(-2, 2))), drag: 2, gravity: 5, life: 0.4, size: 0.08, size1: 0.02, shape: Shape.SHARD, color: C(SILVER), color1: C(STEEL), spin: rand(-8, 8) }));
 }

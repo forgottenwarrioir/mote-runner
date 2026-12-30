@@ -33,6 +33,12 @@ export function styleSetTime(t) {
   STYLE.uTime.value = t;
 }
 
+// Ambient occlusion contact spots on the ground: x, z, radius, strength.
+// The world fills the nearest spots; ground materials darken around them.
+export const AO = {
+  uAOProps: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+};
+
 // Value noise with no divisions (no Inf specks). Shared with the sky clouds.
 export const GLSL_NOISE = /* glsl */`
   float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -77,6 +83,9 @@ const GLSL_LIT = /* glsl */`
 // Patch one MeshStandardMaterial. Options:
 //   toon  - painted light bands        rim  - soft warm rim glow on outlines
 //   fill  - warm fill in the shadows   brush - painted colour mottling (world objects)
+//   bump  - procedural normal mapping strength from the same noise (0 = off)
+//   ao    - ambient occlusion strength (0 = off): darkens noise crevices
+//   aoContact - also darken the ground around the nearest objects (AO.uAOProps)
 //   wind / flutter - GLSL weight expressions for foliage sway (world space)
 export function toonify(mat, o = {}) {
   const opts = { toon: true, rim: true, fill: true, ...o };
@@ -108,9 +117,12 @@ export function toonify(mat, o = {}) {
           vec4 worldPosition = wPos;
         #endif`);
     if (opts.uniforms) Object.assign(sh.uniforms, opts.uniforms);
+    if (opts.aoContact) sh.uniforms.uAOProps = AO.uAOProps;
+    const aoN = Number(opts.ao) || 0;
     if (!sh.fragmentShader.includes('#include <common>')) return;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       ${opts.toon ? '#define G_TOON' : ''}
+      ${opts.aoContact ? `uniform vec4 uAOProps[${AO.uAOProps.value.length}];` : ''}
       uniform float uTime; varying vec3 vWPos; varying vec3 vLocal; ${PARS} ${GLSL_NOISE}`)
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
         ${GLSL_LIT}`)
@@ -126,9 +138,28 @@ export function toonify(mat, o = {}) {
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${opts.brush ? `{ float b1 = fbm2(vWPos.xz*.35 + vWPos.y*.21); float b2 = vn(vWPos.xz*1.1 + vWPos.y*.8);
-          diffuseColor.rgb *= .9 + .18*b1 + .05*b2; }` : ''}`)
+          diffuseColor.rgb *= .9 + .18*b1 + .05*b2; }` : ''}
+        ${aoN > 0 ? `{ // Ambient occlusion: darken noise crevices, and the ground where objects meet it.
+          float aon = fbm2(vWPos.xz*1.0 + vWPos.y*0.55)*0.6 + vn3(vWPos*2.5)*0.4;
+          float aoF = mix(1., smoothstep(.24, .72, aon), ${aoN.toFixed(3)});
+          ${opts.aoContact ? `for (int i = 0; i < ${AO.uAOProps.value.length}; i++) {
+            vec4 pr = uAOProps[i]; float rr = max(pr.z, 0.001);
+            float pd = length(vWPos.xz - pr.xy);
+            aoF *= 1. - pr.w * (1. - smoothstep(rr*.3, rr, pd));
+          }` : ''}
+          diffuseColor.rgb *= aoF; }` : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        ${opts.rough === false ? '' : 'roughnessFactor = clamp(roughnessFactor * (.84 + .32*vn3(vWPos*2.3)), 0.04, 1.);'}`);
+        ${opts.rough === false ? '' : 'roughnessFactor = clamp(roughnessFactor * (.84 + .32*vn3(vWPos*2.3)), 0.04, 1.);'}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        ${opts.bump ? `{ // Procedural normal mapping: bump the surface normal by the slope of a noise height field.
+          float gh = fbm2(vWPos.xz * 1.0 + vWPos.y * 0.55) * 0.6 + vn3(vWPos * 2.5) * 0.4;
+          vec3 gDPx = dFdx(-vViewPosition), gDPy = dFdy(-vViewPosition);
+          float gDHx = dFdx(gh), gDHy = dFdy(gh);
+          vec3 gR1 = cross(gDPy, normal), gR2 = cross(normal, gDPx);
+          float gDet = dot(gDPx, gR1);
+          vec3 gGrad = sign(gDet) * (gDHx * gR1 + gDHy * gR2);
+          normal = normalize(abs(gDet) * normal - ${Number(opts.bump).toFixed(3)} * gGrad);
+        }` : ''}`);
     if (prevCompile) prevCompile(sh, renderer);
   };
   return mat;

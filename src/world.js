@@ -13,7 +13,7 @@
 // bigger world.
 
 import * as THREE from 'three';
-import { toonifyTree } from './style.js';
+import { toonifyTree, AO } from './style.js';
 
 function smoothstep(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -139,9 +139,9 @@ function lumpy(g, k) {
 
 // Ground colours (design units): painted grass with light, warm and dry
 // patches, a bright field in the middle, and banded stone on the steep faces.
-const C_GRASS = new THREE.Color(0x628f45);
-const C_HIGH = new THREE.Color(0x4f7a3c);
-const C_FIELD = new THREE.Color(0x9cb656);
+const C_GRASS = new THREE.Color(0x547d3d);
+const C_HIGH = new THREE.Color(0x436a35);
+const C_FIELD = new THREE.Color(0x86a04d);
 const C_STONE = new THREE.Color(0x8a7866);
 function groundColor(c, x, y, z, ny) {
   c.copy(C_GRASS).lerp(C_HIGH, sm(2, 6, y)).lerp(C_FIELD, 1 - sm(13, 18, Math.hypot(x, z))).lerp(C_STONE, sm(0.12, 0.4, 1 - ny));
@@ -187,6 +187,7 @@ export function createWorld(scene) {
     geo.scale(SCALE_XZ, SCALE_Y, SCALE_XZ); // stretch to world size
     keepLand(geo);
     const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+    ground.userData.aoContact = true; // contact shadow where trees and rocks meet the grass
     ground.receiveShadow = true;
     world.add(ground);
   }
@@ -471,8 +472,25 @@ export function createWorld(scene) {
     }
   }
 
-  // Painted toon style for every world material.
-  toonifyTree(world, { toon: true, rim: true, fill: true, brush: true });
+  // Ambient occlusion contact spots: the nearest tree trunks and rocks to the
+  // arena. The ground shader darkens the grass around each of them.
+  {
+    const spots = [];
+    for (const t of trees) spots.push({ x: t.x, z: t.z, r: 1.25 * t.s, w: 0.5, d: Math.hypot(t.x, t.z) });
+    for (const o of rocks) spots.push({ x: o.x, z: o.z, r: 1.2 * o.r + 0.5, w: 0.55, d: Math.hypot(o.x, o.z) });
+    spots.sort((a, b) => a.d - b.d);
+    const slots = AO.uAOProps.value;
+    for (let i = 0; i < slots.length; i++) {
+      const s = spots[i];
+      if (s) slots[i].set(s.x, s.z, s.r, s.w); else slots[i].set(0, 0, 0, 0);
+    }
+  }
+
+  // Painted toon style for every world material, with ambient occlusion.
+  toonifyTree(world, (mat, obj) => ({
+    toon: true, rim: true, fill: true, brush: true, bump: 1.2, ao: 0.45,
+    aoContact: !!obj.userData.aoContact,
+  }));
 
   // World geometry never moves: bake each transform once and skip the per-frame
   // matrix recomputation for every mesh in the world.

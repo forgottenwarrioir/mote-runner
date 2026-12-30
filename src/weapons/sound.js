@@ -1,6 +1,6 @@
-// Synthesised weapon and chest sounds, built from the game's own tone() so the volume setting applies.
+// Synthesised weapon and chest sounds, built from the game's own tone() and noise() so the volume setting applies.
 // [f0, f1, duration, type, gain, delay]
-import { tone } from '../audio.js';
+import { tone, noise } from '../audio.js';
 
 const S = {
   sword: { swing: [[900, 300, 0.12, 'triangle', 0.04], [1800, 600, 0.08, 'sine', 0.02]] },
@@ -28,5 +28,14 @@ const CHEST = {
   evolve: [[440, 880, 0.4, 'triangle', 0.06], [660, 1320, 0.5, 'sine', 0.05, 0.12], [880, 1760, 0.7, 'sine', 0.05, 0.24]], milestone: [[110, 440, 0.8, 'sawtooth', 0.05], [554, 1108, 1.0, 'triangle', 0.05, 0.3], [1108, 2217, 1.2, 'sine', 0.045, 0.5]],
 };
 const play = (list) => { for (const [f0, f1, dur, type, gain, delay = 0] of list || []) tone({ f0, f1, dur, type, gain, delay }); };
-export const weaponSound = (id, kind) => play(S[id]?.[kind]);
+// A band-pass noise whoosh that follows the pitch of the weapon's first tone: light and high for fast blades,
+// low and heavy for hammers. One sweep per swing; the tone list stays the pitch/character of the weapon.
+const whoosh = (list) => {
+  const [f0, f1, dur, , gain, delay = 0] = list?.[0] || [];
+  if (!f0 || !dur) return;
+  const c = Math.min(3200, Math.max(140, Math.sqrt(Math.max(20, f0) * Math.max(20, f1 || f0))));
+  const up = (f1 || f0) >= f0;
+  noise({ dur: Math.max(0.1, dur), gain: Math.min(0.07, gain * 1.1 + 0.012), f: up ? c * 0.6 : c * 1.5, f1: up ? c * 1.9 : c * 0.5, q: 1.1, delay });
+};
+export const weaponSound = (id, kind) => { const list = S[id]?.[kind]; play(list); if (kind === 'swing' || kind === 'auto') whoosh(list); };
 export const chestSound = (kind) => play(CHEST[kind]);
